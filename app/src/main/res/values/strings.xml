@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">CityCollab</string>
+    <string name="tagline">Local Micro-Creator &amp; Business Hub</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="try_demo_mode">Try Interactive Demo Mode</string>
+    <string name="demo_badge">Local Demo Mode</string>
+    <string name="admin_approved">Admin Approved</string>
+    <string name="refund_guarantee_short">100% Verified · Refund Guarantee if creator cancels</string>
+    <string name="all_cities">All Cities</string>
+    <string name="all_categories">All</string>
+    <string name="apply_talk_admin">Apply / Talk to Admin</string>
+    <string name="contact_locked_warning">Contact sharing is blocked while chat is locked. Don\'t share @handles or 10-digit phone numbers until verified.</string>
+    <string name="privacy_lock_note">Real phone/WhatsApp &amp; Instagram/YouTube link stay hidden until Admin unlocks this deal.</string>
+    <string name="fcm_ready_notice">City-wise notification stored in Firestore &amp; queued for FCM topic hook.</string>
+    <string name="role_creator_label">Creator</string>
+    <string name="role_shop_label">Shop / Business</string>
+    <string name="role_admin_label">Admin</string>
+</resources>

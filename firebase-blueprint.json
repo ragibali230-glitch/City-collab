@@ -1,0 +1,246 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated user role and preferences (PII-isolated to owner and admin).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "role": { "type": "string", "enum": ["creator", "shop"], "description": "Strict account role." },
+        "selectedCity": { "type": "string", "description": "Currently selected city filter." },
+        "fcmTokenReady": { "type": "boolean", "description": "Whether push notification hook is opted in." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "role", "selectedCity", "fcmTokenReady", "createdAt", "updatedAt"]
+    },
+    "City": {
+      "title": "City",
+      "description": "Admin-managed city entry for one-tap filtering.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "active": { "type": "boolean" },
+        "order": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "active", "order", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Admin-managed collaboration category.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "active": { "type": "boolean" },
+        "order": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "active", "order", "createdAt", "updatedAt"]
+    },
+    "CreatorProfile": {
+      "title": "CreatorProfile",
+      "description": "Public micro-creator listing shown ONLY to shops. Contains NO phone/WhatsApp/real URL.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "handleMasked": { "type": "string" },
+        "city": { "type": "string" },
+        "category": { "type": "string" },
+        "bio": { "type": "string" },
+        "followersCount": { "type": "integer" },
+        "followersLabel": { "type": "string" },
+        "avgViewsCount": { "type": "integer" },
+        "avgViewsLabel": { "type": "string" },
+        "startingPrice": { "type": "integer" },
+        "barterAccepted": { "type": "boolean" },
+        "approved": { "type": "boolean" },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "avatarBase64": { "type": "string" },
+        "coverKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "handleMasked", "city", "category", "bio", "followersCount", "followersLabel", "avgViewsCount", "avgViewsLabel", "startingPrice", "barterAccepted", "approved", "approvalStatus", "createdAt", "updatedAt"]
+    },
+    "ShopProfile": {
+      "title": "ShopProfile",
+      "description": "Public shop/campaign listing shown ONLY to creators. Contains NO phone/WhatsApp/email.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "shopName": { "type": "string" },
+        "city": { "type": "string" },
+        "category": { "type": "string" },
+        "campaignTitle": { "type": "string" },
+        "campaignOffer": { "type": "string" },
+        "budgetLabel": { "type": "string" },
+        "budgetAmount": { "type": "integer" },
+        "barterOffer": { "type": "boolean" },
+        "approved": { "type": "boolean" },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "avatarBase64": { "type": "string" },
+        "coverKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "shopName", "city", "category", "campaignTitle", "campaignOffer", "budgetLabel", "budgetAmount", "barterOffer", "approved", "approvalStatus", "createdAt", "updatedAt"]
+    },
+    "PrivateContact": {
+      "title": "PrivateContact",
+      "description": "Locked PII vault (phone/WhatsApp, social URL, views proof). Visible ONLY to owner and admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "phone": { "type": "string" },
+        "socialUrl": { "type": "string" },
+        "viewsScreenshotBase64": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "phone", "socialUrl", "createdAt", "updatedAt"]
+    },
+    "DealChat": {
+      "title": "DealChat",
+      "description": "Admin-first collaboration chat thread with lock/unlock state.",
+      "type": "object",
+      "properties": {
+        "creatorUserId": { "type": "string" },
+        "shopUserId": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "shopName": { "type": "string" },
+        "creatorProfileId": { "type": "string" },
+        "shopProfileId": { "type": "string" },
+        "initiatorUserId": { "type": "string" },
+        "initiatorRole": { "type": "string", "enum": ["creator", "shop"] },
+        "city": { "type": "string" },
+        "dealTitle": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "unlocked": { "type": "boolean" },
+        "unlockStatus": { "type": "string", "enum": ["locked", "pending_verification", "unlocked", "rejected"] },
+        "unlockFee": { "type": "integer" },
+        "utrNumber": { "type": "string" },
+        "unlockedCreatorContact": { "type": "string" },
+        "unlockedShopContact": { "type": "string" },
+        "lastMessage": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["creatorUserId", "shopUserId", "creatorName", "shopName", "initiatorUserId", "initiatorRole", "city", "dealTitle", "participantUids", "unlocked", "unlockStatus", "unlockFee", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Message inside a DealChat subcollection with denormalized participantUids.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderRole": { "type": "string", "enum": ["creator", "shop", "admin"] },
+        "text": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "audience": { "type": "string", "enum": ["admin_only", "direct", "all"] },
+        "warningFlag": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderName", "senderRole", "text", "participantUids", "audience", "warningFlag", "createdAt"]
+    },
+    "UnlockRequest": {
+      "title": "UnlockRequest",
+      "description": "UPI/UTR payment submission requesting Admin to unlock direct chat.",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string" },
+        "requesterId": { "type": "string" },
+        "requesterName": { "type": "string" },
+        "requesterRole": { "type": "string", "enum": ["creator", "shop"] },
+        "targetName": { "type": "string" },
+        "city": { "type": "string" },
+        "amount": { "type": "integer" },
+        "utrNumber": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chatId", "requesterId", "requesterName", "requesterRole", "targetName", "city", "amount", "utrNumber", "status", "createdAt", "updatedAt"]
+    },
+    "CityNotification": {
+      "title": "CityNotification",
+      "description": "City-wise broadcast notification with FCM-ready topic metadata.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "targetCity": { "type": "string" },
+        "targetRole": { "type": "string", "enum": ["all", "creator", "shop"] },
+        "fcmTopic": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "targetCity", "targetRole", "fcmTopic", "createdBy", "createdAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Global dynamic app configuration editable by admin.",
+      "type": "object",
+      "properties": {
+        "unlockFee": { "type": "integer" },
+        "adminUpiId": { "type": "string" },
+        "adminDisplayName": { "type": "string" },
+        "refundPolicyText": { "type": "string" },
+        "fcmEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["unlockFee", "adminUpiId", "adminDisplayName", "refundPolicyText", "fcmEnabled", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Per-user role and preference record."
+    },
+    "/cities/{cityId}": {
+      "schema": { "$ref": "#/entities/City" },
+      "description": "Unlimited admin-managed cities."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Unlimited admin-managed categories."
+    },
+    "/creator_profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/CreatorProfile" },
+      "description": "Public micro-creator cards with zero PII."
+    },
+    "/shop_profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/ShopProfile" },
+      "description": "Public shop/campaign cards with zero PII."
+    },
+    "/private_contacts/{userId}": {
+      "schema": { "$ref": "#/entities/PrivateContact" },
+      "description": "Strictly isolated PII vault visible only to owner and admin."
+    },
+    "/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/DealChat" },
+      "description": "Admin-first deal chat threads."
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages inside each deal chat thread."
+    },
+    "/unlock_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/UnlockRequest" },
+      "description": "UPI/UTR payment unlock requests."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/CityNotification" },
+      "description": "City-wise FCM-ready notification broadcasts."
+    },
+    "/app_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Global dynamic unlock fee, UPI ID, and refund policy."
+    }
+  }
+}

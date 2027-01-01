@@ -1,0 +1,6 @@
+{
+  "name": "CityCollab",
+  "description": "Local micro-creator and business collaboration hub with verified profiles, dynamic city filters, admin-first deal chats, and payment unlock workflow.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
