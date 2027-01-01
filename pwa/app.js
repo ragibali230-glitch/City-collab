@@ -1,13 +1,16 @@
 /*
- * CityCollab — Production Live Firebase Firestore PWA (GitHub Pages Ready)
- * ========================================================================
- * - Zero mock/demo data. 100% live Firebase Authentication & Cloud Firestore.
- * - Strict role separation: Creators see ONLY Shops; Shops see ONLY Creators.
- * - Admin Panel is strictly hidden & inaccessible unless users/{uid}.role === "admin".
- * - Manual UPI ₹49 Deep Links + Canvas-compressed (80-120KB) Screenshot / 12-digit UTR proof.
- * - Returning from a UPI app NEVER auto-unlocks direct chat.
- *
- * Fill in your Firebase Web App config below from Firebase Console > Project Settings.
+ * CityCollab — 100% Live Firebase Firestore PWA (GitHub Pages Ready)
+ * ==================================================================
+ * - Strictly relative "./" paths so GitHub Pages subpath hosting works seamlessly.
+ * - Zero mock/demo data. All feeds, cities, categories, chats, alerts, and unlocks
+ *   read and write LIVE from Cloud Firestore.
+ * - Blank-screen protection: Emerald loading spinner, strict null-checks,
+ *   try/catch around Firebase init/listeners/rendering, and error card with Retry.
+ * - Dual "Continue with Google" login (Creator / Shop) preserving existing roles
+ *   (including "admin"). Client code NEVER assigns role: "admin".
+ * - Manual ₹49 UPI deep links + live QR code (./assets/default-qr.png default,
+ *   Admin replaceable) + Canvas-compressed (80-120KB) screenshot or 12-digit UTR.
+ *   Returning from a UPI app NEVER auto-unlocks chat.
  */
 
 const FIREBASE_CONFIG = {
@@ -22,11 +25,14 @@ const FIREBASE_CONFIG = {
 // Matches the provisioned Firestore named database for CityCollab.
 const FIRESTORE_DATABASE_ID = "ai-studio-android-citycoll-8c8b16b5-b0fe-4ee0-9233-5aa22179343d";
 
+const DEFAULT_QR_PATH = "./assets/default-qr.png";
+
 const DEFAULT_SETTINGS = {
   upiId: "7361904475@ybl",
   unlockFee: 49,
   adminDisplayName: "CityCollab",
   refundPolicyText: "₹49 Unlock · Refund Guarantee if creator cancels",
+  qrImageUrl: DEFAULT_QR_PATH,
   qrCodeBase64: "",
   fcmEnabled: true
 };
@@ -37,19 +43,24 @@ const ALL_CATEGORIES = "All";
 const LOGO_SVG = `
 <svg class="brand-logo-svg" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <defs>
-    <linearGradient id="cc-bg" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#064E3B"/>
-      <stop offset="100%" stop-color="#0F172A"/>
+    <linearGradient id="cc-logo-bg" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#047857"/>
     </linearGradient>
   </defs>
-  <rect width="48" height="48" rx="13" fill="url(#cc-bg)"/>
-  <path d="M12 26C17.5 14 30.5 14 36 26" stroke="#10B981" stroke-width="4" stroke-linecap="round"/>
-  <path d="M12 26C17.5 36.5 30.5 36.5 36 26" stroke="#6EE7B7" stroke-width="2.8" stroke-linecap="round"/>
-  <circle cx="12" cy="26" r="5" fill="#FFFFFF"/>
-  <circle cx="12" cy="26" r="2.7" fill="#10B981"/>
-  <circle cx="36" cy="26" r="5" fill="#FFFFFF"/>
-  <circle cx="36" cy="26" r="2.7" fill="#10B981"/>
-  <circle cx="24" cy="25.5" r="3" fill="#D1FAE5"/>
+  <rect width="48" height="48" rx="13" fill="url(#cc-logo-bg)"/>
+  <path d="M12 26C17.5 14 30.5 14 36 26" stroke="#FFFFFF" stroke-width="3.8" stroke-linecap="round"/>
+  <path d="M12 26C17.5 36.5 30.5 36.5 36 26" stroke="#D1FAE5" stroke-width="2.6" stroke-linecap="round"/>
+  <circle cx="12" cy="26" r="5" fill="#0F172A"/>
+  <circle cx="12" cy="26" r="2.6" fill="#10B981"/>
+  <circle cx="36" cy="26" r="5" fill="#0F172A"/>
+  <circle cx="36" cy="26" r="2.6" fill="#10B981"/>
+  <circle cx="24" cy="25.5" r="3" fill="#FFFFFF"/>
+</svg>`;
+
+const GOOGLE_G_SVG = `
+<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+  <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.7-2.6C16.9 3.3 14.7 2.4 12 2.4 6.7 2.4 2.4 6.7 2.4 12s4.3 9.6 9.6 9.6c5.5 0 9.2-3.9 9.2-9.4 0-.6-.1-1.1-.2-1.6H12z"/>
 </svg>`;
 
 const STOREFRONT_ICON_SVG = `
@@ -60,6 +71,12 @@ const STOREFRONT_ICON_SVG = `
   <path d="M10 20v-5h4v5"/>
 </svg>`;
 
+const BELL_ICON_SVG = `
+<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+  <path d="M13.73 21a2 2 0 01-3.46 0"/>
+</svg>`;
+
 const VERIFIED_BADGE_HTML = (label = "Admin Approved") => `
 <span class="badge-admin-pill">
   <svg width="12" height="12" viewBox="0 0 24 24" fill="#059669" aria-hidden="true">
@@ -68,14 +85,43 @@ const VERIFIED_BADGE_HTML = (label = "Admin Approved") => `
   ${esc(label)}
 </span>`;
 
+function hasFirebaseKeys() {
+  return Boolean(
+    FIREBASE_CONFIG &&
+    String(FIREBASE_CONFIG.apiKey || "").trim() &&
+    String(FIREBASE_CONFIG.projectId || "").trim() &&
+    String(FIREBASE_CONFIG.appId || "").trim()
+  );
+}
+
+function getEffectiveFirebaseConfig() {
+  const projectId = String(FIREBASE_CONFIG.projectId || "").trim();
+  return {
+    ...FIREBASE_CONFIG,
+    authDomain: String(FIREBASE_CONFIG.authDomain || "").trim() || (projectId ? `${projectId}.firebaseapp.com` : "")
+  };
+}
+
+function isStandaloneInstalled() {
+  try {
+    return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  } catch (_) {
+    return false;
+  }
+}
+
 const state = {
-  firebaseReady: false,
   firebaseConfigured: hasFirebaseKeys(),
+  firebaseReady: false,
+  authChecking: hasFirebaseKeys(),
+  fatalError: "",
+  signingInRole: null,
+  installAvailable: Boolean(window.__ccDeferredInstallPrompt) && !isStandaloneInstalled(),
   authUser: null,
   account: null,
   activeRole: "shop",
-  roleSelected: false,
-  selectedCity: "Bettiah",
+  showOnboardingPrompt: false,
+  selectedCity: ALL_CITIES,
   selectedCategory: ALL_CATEGORIES,
   searchQuery: "",
   activeTab: "feed",
@@ -95,7 +141,7 @@ const state = {
   notifications: [],
   settings: { ...DEFAULT_SETTINGS },
   contactWarning: "",
-  loading: false
+  lastSeenNotifMs: 0
 };
 
 let fb = null;
@@ -103,15 +149,19 @@ let unsubs = [];
 let roleUnsubs = [];
 let msgUnsub = null;
 let lastPrivilegeMode = null;
+let authTimeoutId = null;
+let pendingLoginRole = null;
+let pendingAvatarData = "";
+let pendingQrData = null;
 
-function hasFirebaseKeys() {
-  return Boolean(FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.projectId && FIREBASE_CONFIG.appId);
-}
+try {
+  const savedPending = sessionStorage.getItem("cc_pending_role");
+  if (savedPending === "creator" || savedPending === "shop") {
+    pendingLoginRole = savedPending;
+  }
+} catch (_) {}
 
-function isAdminUser() {
-  // Strictly hidden & inaccessible unless Firestore users/{uid}.role === "admin"
-  return Boolean(state.account && state.account.role === "admin");
-}
+/* --- SAFE HELPERS --- */
 
 function esc(value) {
   return String(value == null ? "" : value)
@@ -122,12 +172,56 @@ function esc(value) {
     .replace(/'/g, "&#39;");
 }
 
+function isAdminUser() {
+  // Strictly hidden & inaccessible unless Firestore users/{uid}.role === "admin"
+  return Boolean(state.account && state.account.role === "admin");
+}
+
+function safeTimestampMs(ts) {
+  try {
+    if (!ts) return 0;
+    if (typeof ts.toMillis === "function") return ts.toMillis();
+    if (typeof ts.seconds === "number") return ts.seconds * 1000;
+    if (typeof ts === "number") return ts;
+    return 0;
+  } catch (_) {
+    return 0;
+  }
+}
+
+function seenNotifKey(uid) {
+  return `cc_last_seen_notif_${uid || "anon"}`;
+}
+
+function loadLastSeenNotif(uid) {
+  try {
+    return Number(localStorage.getItem(seenNotifKey(uid)) || "0") || 0;
+  } catch (_) {
+    return 0;
+  }
+}
+
+function markNotificationsSeen() {
+  if (!state.authUser) return;
+  const now = Date.now();
+  state.lastSeenNotifMs = now;
+  try {
+    localStorage.setItem(seenNotifKey(state.authUser.uid), String(now));
+  } catch (_) {}
+}
+
+function effectiveQrSrc() {
+  if (state.settings && state.settings.qrCodeBase64) return state.settings.qrCodeBase64;
+  if (state.settings && state.settings.qrImageUrl) return state.settings.qrImageUrl;
+  return DEFAULT_QR_PATH;
+}
+
 function initialsOf(name) {
   return String(name || "C")
     .trim()
     .split(/\s+/)
     .slice(0, 2)
-    .map((p) => (p[0] ? p[0].toUpperCase() : ""))
+    .map((p) => (p && p[0] ? p[0].toUpperCase() : ""))
     .join("") || "C";
 }
 
@@ -164,8 +258,8 @@ function cityTopic(city) {
 }
 
 function trustCopy() {
-  const fee = Number(state.settings.unlockFee || DEFAULT_SETTINGS.unlockFee);
-  const policy = state.settings.refundPolicyText || DEFAULT_SETTINGS.refundPolicyText;
+  const fee = Number(state.settings?.unlockFee || DEFAULT_SETTINGS.unlockFee);
+  const policy = state.settings?.refundPolicyText || DEFAULT_SETTINGS.refundPolicyText;
   return policy.includes("₹") ? policy : `₹${fee} Unlock · ${policy}`;
 }
 
@@ -185,79 +279,188 @@ function inspectContactLeak(text) {
   return "";
 }
 
-/* On-device Canvas compression targeting 80-120 KB WebP/JPEG to protect Firebase free tier */
+function formatTimeAgo(ms) {
+  if (!ms) return "";
+  const diff = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (diff < 60) return "Just now";
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return `${Math.floor(diff / 86400)}d ago`;
+}
+
+/* On-device Canvas compression targeting 80-120 KB JPEG to protect Firebase free tier */
 function compressImageFile(file) {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Could not read selected image."));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error("Invalid image file."));
-      img.onload = () => {
-        const maxDim = 680;
-        let w = img.width;
-        let h = img.height;
-        if (Math.max(w, h) > maxDim) {
-          const ratio = Math.min(maxDim / w, maxDim / h);
-          w = Math.max(1, Math.round(w * ratio));
-          h = Math.max(1, Math.round(h * ratio));
-        }
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        ctx.fillStyle = "#FFFFFF";
-        ctx.fillRect(0, 0, w, h);
-        ctx.drawImage(img, 0, 0, w, h);
+    try {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Could not read selected image."));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("Invalid image file."));
+        img.onload = () => {
+          try {
+            const maxDim = 680;
+            let w = img.width || 600;
+            let h = img.height || 600;
+            if (Math.max(w, h) > maxDim) {
+              const ratio = Math.min(maxDim / w, maxDim / h);
+              w = Math.max(1, Math.round(w * ratio));
+              h = Math.max(1, Math.round(h * ratio));
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) return reject(new Error("Canvas unavailable on this browser."));
+            ctx.fillStyle = "#FFFFFF";
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
 
-        const mime = "image/jpeg";
-        let q = 0.82;
-        let dataUrl = canvas.toDataURL(mime, q);
-        while (Math.round((dataUrl.length * 3) / 4) > 118 * 1024 && q > 0.30) {
-          q -= 0.1;
-          dataUrl = canvas.toDataURL(mime, q);
-        }
-        const approxKb = Math.max(1, Math.round((dataUrl.length * 3) / 4 / 1024));
-        resolve({ dataUrl, kb: approxKb });
+            let q = 0.82;
+            let dataUrl = canvas.toDataURL("image/jpeg", q);
+            while (Math.round((dataUrl.length * 3) / 4) > 118 * 1024 && q > 0.28) {
+              q -= 0.08;
+              dataUrl = canvas.toDataURL("image/jpeg", q);
+            }
+            const kb = Math.max(1, Math.round((dataUrl.length * 3) / 4 / 1024));
+            resolve({ dataUrl, kb });
+          } catch (err) {
+            reject(err);
+          }
+        };
+        img.src = String(reader.result || "");
       };
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
+      reader.readAsDataURL(file);
+    } catch (err) {
+      reject(err);
+    }
   });
 }
 
 function showToast(msg) {
-  const root = document.getElementById("toast-root");
-  if (!root) return;
-  const el = document.createElement("div");
-  el.className = "toast";
-  el.textContent = msg;
-  root.innerHTML = "";
-  root.appendChild(el);
-  clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => {
-    if (el.parentNode) el.remove();
-  }, 3200);
-}
-
-function activeCities() {
-  return state.cities.filter((c) => c.active);
-}
-
-function activeCategories() {
-  return state.categories.filter((c) => c.active);
-}
-
-function pendingCount() {
-  const pC = state.creators.filter((c) => c.approvalStatus === "pending").length;
-  const pS = state.shops.filter((s) => s.approvalStatus === "pending").length;
-  const pU = state.unlockRequests.filter((u) => u.status === "pending").length;
-  return { pC, pS, pU, total: pC + pS + pU };
+  try {
+    const root = document.getElementById("toast-root");
+    if (!root) return;
+    const el = document.createElement("div");
+    el.className = "toast";
+    el.textContent = String(msg || "");
+    root.innerHTML = "";
+    root.appendChild(el);
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => {
+      if (el.parentNode) el.remove();
+    }, 3400);
+  } catch (_) {}
 }
 
 function closeModal() {
-  const root = document.getElementById("modal-root");
-  if (root) root.innerHTML = "";
+  try {
+    const root = document.getElementById("modal-root");
+    if (root) root.innerHTML = "";
+  } catch (_) {}
+}
+
+function activeCities() {
+  return (Array.isArray(state.cities) ? state.cities : []).filter((c) => c && c.active);
+}
+
+function activeCategories() {
+  return (Array.isArray(state.categories) ? state.categories : []).filter((c) => c && c.active);
+}
+
+function pendingCounts() {
+  const pC = state.creators.filter((c) => c && c.approvalStatus === "pending").length;
+  const pS = state.shops.filter((s) => s && s.approvalStatus === "pending").length;
+  const pU = state.unlockRequests.filter((u) => u && u.status === "pending").length;
+  return { pC, pS, pU, total: pC + pS + pU };
+}
+
+function visibleNotifications() {
+  const uid = state.authUser?.uid || "";
+  const admin = isAdminUser();
+  const list = [];
+
+  // Firestore notifications targeted to this user, role, city, or broadcasts
+  (Array.isArray(state.notifications) ? state.notifications : []).forEach((n) => {
+    if (!n) return;
+    if (n.recipientUid && n.recipientUid !== uid && !admin) return;
+    const roleOk = admin || n.targetRole === "all" || n.targetRole === state.activeRole || n.recipientUid === uid;
+    const cityOk =
+      admin ||
+      n.recipientUid === uid ||
+      n.targetCity === ALL_CITIES ||
+      state.selectedCity === ALL_CITIES ||
+      n.targetCity === state.selectedCity;
+    if (roleOk && cityOk) {
+      list.push({
+        id: n.id,
+        title: n.title || "Update",
+        body: n.body || "",
+        tag: n.targetCity || ALL_CITIES,
+        subTag: n.fcmTopic || "",
+        timeMs: safeTimestampMs(n.createdAt),
+        actionTab: null
+      });
+    }
+  });
+
+  // Live Admin-only alerts derived directly from pending signups & ₹49 unlock requests
+  if (admin) {
+    state.unlockRequests
+      .filter((r) => r && r.status === "pending")
+      .forEach((r) => {
+        list.push({
+          id: `adm_unlock_${r.id}`,
+          title: `New ₹${r.amount || 49} Unlock Request`,
+          body: `${r.requesterName || "Shop"} → ${r.targetName || "Creator"} (${r.city || ""}) · Proof: ${String(r.proofType || "utr").toUpperCase()}`,
+          tag: "Pending Payment",
+          subTag: "Admin Alert",
+          timeMs: safeTimestampMs(r.createdAt),
+          actionTab: "admin",
+          actionAdminTab: 2
+        });
+      });
+
+    state.creators
+      .filter((c) => c && c.approvalStatus === "pending")
+      .forEach((c) => {
+        list.push({
+          id: `adm_cr_${c.id}`,
+          title: "New Creator Signup Pending",
+          body: `${c.displayName || "Creator"} (${c.city || ""} · ${c.category || ""}) requested Green Tick verification.`,
+          tag: "Pending Creator",
+          subTag: "Admin Alert",
+          timeMs: safeTimestampMs(c.createdAt || c.updatedAt),
+          actionTab: "admin",
+          actionAdminTab: 0
+        });
+      });
+
+    state.shops
+      .filter((s) => s && s.approvalStatus === "pending")
+      .forEach((s) => {
+        list.push({
+          id: `adm_sh_${s.id}`,
+          title: "New Shop Signup Pending",
+          body: `${s.shopName || "Shop"} (${s.city || ""} · ${s.category || ""}) requested Green Tick verification.`,
+          tag: "Pending Shop",
+          subTag: "Admin Alert",
+          timeMs: safeTimestampMs(s.createdAt || s.updatedAt),
+          actionTab: "admin",
+          actionAdminTab: 0
+        });
+      });
+  }
+
+  return list.sort((a, b) => (b.timeMs || 0) - (a.timeMs || 0));
+}
+
+function unreadNotificationCount() {
+  const seen = state.lastSeenNotifMs || 0;
+  return visibleNotifications().filter((item) => {
+    if (item.subTag === "Admin Alert") return true;
+    return (item.timeMs || 0) > seen;
+  }).length;
 }
 
 function clearAllListeners() {
@@ -269,112 +472,339 @@ function clearAllListeners() {
   lastPrivilegeMode = null;
 }
 
-/* --- LIVE FIREBASE INITIALIZATION (v10 Modular ESM CDN) --- */
+function safeOnSnapshot(refOrQuery, onNext, label) {
+  const { onSnapshot } = fb.fsMod;
+  return onSnapshot(
+    refOrQuery,
+    (snap) => {
+      try {
+        onNext(snap);
+      } catch (err) {
+        console.error(`[CityCollab] listener render error (${label}):`, err);
+      }
+    },
+    (err) => {
+      console.warn(`[CityCollab] Firestore listener skipped (${label}):`, err?.message || err);
+    }
+  );
+}
 
-async function initFirebase() {
-  if (!hasFirebaseKeys()) {
-    state.firebaseConfigured = false;
-    state.firebaseReady = false;
+/* --- INSTALL APP (beforeinstallprompt) --- */
+
+window.addEventListener("cc-install-ready", () => {
+  if (!isStandaloneInstalled()) {
+    state.installAvailable = true;
     render();
+  }
+});
+
+window.addEventListener("cc-install-done", () => {
+  state.installAvailable = false;
+  showToast("CityCollab installed!");
+  render();
+});
+
+async function triggerInstallPrompt() {
+  const promptEvent = window.__ccDeferredInstallPrompt;
+  if (!promptEvent) {
+    showToast("Open browser menu and tap 'Add to Home Screen'.");
     return;
   }
   try {
-    const [{ initializeApp }, authMod, fsMod] = await Promise.all([
+    promptEvent.prompt();
+    const choice = await promptEvent.userChoice;
+    if (choice && choice.outcome === "accepted") {
+      window.__ccDeferredInstallPrompt = null;
+      state.installAvailable = false;
+    }
+  } catch (err) {
+    console.warn("Install prompt error:", err);
+  }
+  render();
+}
+
+/* --- LIVE FIREBASE INIT & AUTH --- */
+
+async function initFirebase() {
+  clearTimeout(authTimeoutId);
+  state.fatalError = "";
+
+  if (!hasFirebaseKeys()) {
+    state.firebaseConfigured = false;
+    state.firebaseReady = false;
+    state.authChecking = false;
+    render();
+    return;
+  }
+
+  state.firebaseConfigured = true;
+  state.authChecking = true;
+  render();
+
+  // Safety timeout: never spin forever if network or CDN is blocked
+  authTimeoutId = setTimeout(() => {
+    if (state.authChecking) {
+      state.authChecking = false;
+      state.fatalError = "Timed out connecting to Firebase. Check your internet connection and tap Retry.";
+      render();
+    }
+  }, 15000);
+
+  try {
+    const [{ initializeApp, getApps }, authMod, fsMod] = await Promise.all([
       import("https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js"),
       import("https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js"),
       import("https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js")
     ]);
-    const app = initializeApp(FIREBASE_CONFIG);
+
+    const app = getApps().length ? getApps()[0] : initializeApp(getEffectiveFirebaseConfig());
     const auth = authMod.getAuth(app);
     const db = fsMod.getFirestore(app, FIRESTORE_DATABASE_ID);
     fb = { app, auth, db, authMod, fsMod };
     state.firebaseReady = true;
 
-    authMod.onAuthStateChanged(auth, (user) => {
-      clearAllListeners();
-      state.authUser = user || null;
-      state.account = null;
-      state.roleSelected = false;
-      state.activeTab = "feed";
-      state.openChatId = null;
-      if (user) {
-        bindBaseListeners(user.uid);
+    authMod.onAuthStateChanged(
+      auth,
+      async (user) => {
+        clearTimeout(authTimeoutId);
+        clearAllListeners();
+        state.authUser = user || null;
+        state.account = null;
+        state.activeTab = "feed";
+        state.openChatId = null;
+        state.showOnboardingPrompt = false;
+        state.signingInRole = null;
+
+        if (!user) {
+          state.authChecking = false;
+          render();
+          return;
+        }
+
+        state.lastSeenNotifMs = loadLastSeenNotif(user.uid);
+
+        try {
+          await ensureUserDocument(user);
+          bindBaseListeners(user.uid);
+        } catch (err) {
+          console.error("[CityCollab] Auth bootstrap error:", err);
+          state.fatalError = err?.message || "Could not load your account from Firestore.";
+        } finally {
+          state.authChecking = false;
+          render();
+        }
+      },
+      (err) => {
+        clearTimeout(authTimeoutId);
+        console.error("[CityCollab] onAuthStateChanged error:", err);
+        state.authChecking = false;
+        state.fatalError = err?.message || "Authentication check failed.";
+        render();
       }
-      render();
-    });
+    );
   } catch (err) {
-    console.error("Firebase init failed:", err);
-    showToast("Failed to connect to Firebase. Check your config keys.");
+    clearTimeout(authTimeoutId);
+    console.error("[CityCollab] Firebase init failed:", err);
+    state.authChecking = false;
+    state.fatalError = err?.message || "Failed to initialize Firebase. Check your FIREBASE_CONFIG keys and network.";
     render();
   }
 }
 
-function bindBaseListeners(uid) {
-  const { db, fsMod } = fb;
-  const { doc, collection, query, where, onSnapshot } = fsMod;
+/*
+ * Exact Auth Logic:
+ * - Existing user (users/{uid} exists): strictly preserve saved role (including "admin"),
+ *   approved status, chats, and payment history untouched.
+ * - New user: create users/{uid} with role = button clicked ("creator" or "shop"),
+ *   approved: false, and prompt briefly to complete City & profile details.
+ * - Client code NEVER assigns role: "admin".
+ */
+async function ensureUserDocument(user) {
+  if (!fb || !user) return;
+  const { doc, getDoc, setDoc, serverTimestamp } = fb.fsMod;
+  const userRef = doc(fb.db, "users", user.uid);
+  const snap = await getDoc(userRef);
 
-  unsubs.push(onSnapshot(doc(db, "users", uid), (snap) => {
-    if (snap.exists()) {
-      const data = { id: snap.id, ...snap.data() };
-      state.account = data;
-      const admin = data.role === "admin";
-      if (!admin) {
-        state.activeRole = data.role === "creator" ? "creator" : "shop";
-        if (state.activeTab === "admin") state.activeTab = "feed";
+  if (snap.exists()) {
+    const existing = { id: snap.id, ...snap.data() };
+    state.account = existing;
+    state.activeRole = existing.role === "creator" ? "creator" : "shop";
+    state.selectedCity = existing.selectedCity || ALL_CITIES;
+    clearPendingRole();
+    return;
+  }
+
+  const chosenRole = pendingLoginRole === "creator" ? "creator" : "shop";
+  clearPendingRole();
+
+  const newAccount = {
+    userId: user.uid,
+    displayName: String(user.displayName || "CityCollab User").slice(0, 80),
+    role: chosenRole,
+    approved: false,
+    selectedCity: "Bettiah",
+    fcmTokenReady: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  };
+
+  await setDoc(userRef, newAccount);
+  state.account = { id: user.uid, ...newAccount };
+  state.activeRole = chosenRole;
+  state.selectedCity = "Bettiah";
+  state.showOnboardingPrompt = true;
+}
+
+function clearPendingRole() {
+  pendingLoginRole = null;
+  try { sessionStorage.removeItem("cc_pending_role"); } catch (_) {}
+}
+
+async function handleDualGoogleSignIn(roleChoice) {
+  const safeRole = roleChoice === "creator" ? "creator" : "shop";
+  if (!hasFirebaseKeys() || !fb) {
+    showToast("Add your Firebase Web App apiKey & appId in app.js first.");
+    return;
+  }
+  pendingLoginRole = safeRole;
+  try { sessionStorage.setItem("cc_pending_role", safeRole); } catch (_) {}
+  state.signingInRole = safeRole;
+  render();
+
+  try {
+    const provider = new fb.authMod.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+    await fb.authMod.signInWithPopup(fb.auth, provider);
+  } catch (err) {
+    console.warn("[CityCollab] Google sign-in error:", err);
+    state.signingInRole = null;
+    if (err?.code === "auth/popup-blocked") {
+      try {
+        const provider = new fb.authMod.GoogleAuthProvider();
+        await fb.authMod.signInWithRedirect(fb.auth, provider);
+        return;
+      } catch (redirErr) {
+        showToast(redirErr?.message || "Popup blocked. Allow popups and retry.");
       }
-      state.selectedCity = data.selectedCity || state.selectedCity || "Bettiah";
-      state.roleSelected = true;
-      bindRoleScopedListeners(uid, admin);
-    } else {
-      state.account = null;
-      state.roleSelected = false;
-      bindRoleScopedListeners(uid, false);
+    } else if (err?.code !== "auth/popup-closed-by-user") {
+      showToast(err?.message || "Sign-in failed. Please retry.");
     }
     render();
-  }, (err) => console.warn("users listener:", err)));
+  }
+}
 
-  unsubs.push(onSnapshot(collection(db, "cities"), (snap) => {
-    state.cities = snap.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => (a.order || 0) - (b.order || 0));
-    render();
-  }));
+/* --- FIRESTORE LIVE LISTENERS --- */
 
-  unsubs.push(onSnapshot(collection(db, "categories"), (snap) => {
-    state.categories = snap.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => (a.order || 0) - (b.order || 0));
-    render();
-  }));
+function bindBaseListeners(uid) {
+  if (!fb || !uid) return;
+  const { db, fsMod } = fb;
+  const { doc, collection, query, where } = fsMod;
 
-  unsubs.push(onSnapshot(doc(db, "settings", "app"), (snap) => {
-    state.settings = snap.exists()
-      ? { ...DEFAULT_SETTINGS, ...snap.data() }
-      : { ...DEFAULT_SETTINGS };
-    render();
-  }));
+  unsubs.push(
+    safeOnSnapshot(
+      doc(db, "users", uid),
+      (snap) => {
+        if (snap.exists()) {
+          const data = { id: snap.id, ...snap.data() };
+          state.account = data;
+          const admin = data.role === "admin";
+          if (!admin) {
+            state.activeRole = data.role === "creator" ? "creator" : "shop";
+            if (state.activeTab === "admin") state.activeTab = "feed";
+          }
+          if (data.selectedCity) state.selectedCity = data.selectedCity;
+          bindRoleScopedListeners(uid, admin);
+        }
+        render();
+      },
+      "users"
+    )
+  );
 
-  unsubs.push(onSnapshot(collection(db, "notifications"), (snap) => {
-    state.notifications = snap.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
-    render();
-  }));
+  unsubs.push(
+    safeOnSnapshot(
+      collection(db, "cities"),
+      (snap) => {
+        state.cities = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => (a.order || 0) - (b.order || 0));
+        render();
+      },
+      "cities"
+    )
+  );
 
-  unsubs.push(onSnapshot(query(collection(db, "creator_profiles"), where("userId", "==", uid)), (snap) => {
-    state.myCreatorProfile = snap.docs.length ? { id: snap.docs[0].id, ...snap.docs[0].data() } : null;
-    render();
-  }));
+  unsubs.push(
+    safeOnSnapshot(
+      collection(db, "categories"),
+      (snap) => {
+        state.categories = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => (a.order || 0) - (b.order || 0));
+        render();
+      },
+      "categories"
+    )
+  );
 
-  unsubs.push(onSnapshot(query(collection(db, "shop_profiles"), where("userId", "==", uid)), (snap) => {
-    state.myShopProfile = snap.docs.length ? { id: snap.docs[0].id, ...snap.docs[0].data() } : null;
-    render();
-  }));
+  unsubs.push(
+    safeOnSnapshot(
+      doc(db, "settings", "app"),
+      (snap) => {
+        state.settings = snap.exists()
+          ? { ...DEFAULT_SETTINGS, ...snap.data() }
+          : { ...DEFAULT_SETTINGS };
+        render();
+      },
+      "settings/app"
+    )
+  );
 
-  unsubs.push(onSnapshot(doc(db, "private_contacts", uid), (snap) => {
-    state.myPrivateContact = snap.exists() ? { id: snap.id, ...snap.data() } : null;
-    render();
-  }));
+  unsubs.push(
+    safeOnSnapshot(
+      collection(db, "notifications"),
+      (snap) => {
+        state.notifications = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => safeTimestampMs(b.createdAt) - safeTimestampMs(a.createdAt));
+        render();
+      },
+      "notifications"
+    )
+  );
+
+  unsubs.push(
+    safeOnSnapshot(
+      query(collection(db, "creator_profiles"), where("userId", "==", uid)),
+      (snap) => {
+        state.myCreatorProfile = snap.docs.length ? { id: snap.docs[0].id, ...snap.docs[0].data() } : null;
+        render();
+      },
+      "myCreatorProfile"
+    )
+  );
+
+  unsubs.push(
+    safeOnSnapshot(
+      query(collection(db, "shop_profiles"), where("userId", "==", uid)),
+      (snap) => {
+        state.myShopProfile = snap.docs.length ? { id: snap.docs[0].id, ...snap.docs[0].data() } : null;
+        render();
+      },
+      "myShopProfile"
+    )
+  );
+
+  unsubs.push(
+    safeOnSnapshot(
+      doc(db, "private_contacts", uid),
+      (snap) => {
+        state.myPrivateContact = snap.exists() ? { id: snap.id, ...snap.data() } : null;
+        render();
+      },
+      "myPrivateContact"
+    )
+  );
 }
 
 function bindRoleScopedListeners(uid, admin) {
@@ -384,50 +814,93 @@ function bindRoleScopedListeners(uid, admin) {
   roleUnsubs = [];
 
   const { db, fsMod } = fb;
-  const { collection, query, where, onSnapshot } = fsMod;
+  const { collection, query, where } = fsMod;
 
   if (admin) {
     ensureAdminSeedDefaults();
-    roleUnsubs.push(onSnapshot(collection(db, "creator_profiles"), (snap) => {
-      state.creators = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      render();
-    }));
-    roleUnsubs.push(onSnapshot(collection(db, "shop_profiles"), (snap) => {
-      state.shops = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      render();
-    }));
-    roleUnsubs.push(onSnapshot(collection(db, "private_contacts"), (snap) => {
-      const map = {};
-      snap.docs.forEach((d) => { const v = d.data(); map[v.userId || d.id] = v; });
-      state.adminPrivateContacts = map;
-      render();
-    }));
-    roleUnsubs.push(onSnapshot(collection(db, "chats"), (snap) => {
-      state.chats = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      render();
-    }));
-    roleUnsubs.push(onSnapshot(collection(db, "unlockRequests"), (snap) => {
-      state.unlockRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      render();
-    }));
+    roleUnsubs.push(
+      safeOnSnapshot(collection(db, "creator_profiles"), (snap) => {
+        state.creators = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        render();
+      }, "admin_creators")
+    );
+    roleUnsubs.push(
+      safeOnSnapshot(collection(db, "shop_profiles"), (snap) => {
+        state.shops = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        render();
+      }, "admin_shops")
+    );
+    roleUnsubs.push(
+      safeOnSnapshot(collection(db, "private_contacts"), (snap) => {
+        const map = {};
+        snap.docs.forEach((d) => {
+          const v = d.data();
+          map[v.userId || d.id] = v;
+        });
+        state.adminPrivateContacts = map;
+        render();
+      }, "admin_private_contacts")
+    );
+    roleUnsubs.push(
+      safeOnSnapshot(collection(db, "chats"), (snap) => {
+        state.chats = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => safeTimestampMs(b.updatedAt) - safeTimestampMs(a.updatedAt));
+        render();
+      }, "admin_chats")
+    );
+    roleUnsubs.push(
+      safeOnSnapshot(collection(db, "unlockRequests"), (snap) => {
+        state.unlockRequests = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => safeTimestampMs(b.createdAt) - safeTimestampMs(a.createdAt));
+        render();
+      }, "admin_unlockRequests")
+    );
   } else {
     state.adminPrivateContacts = {};
-    roleUnsubs.push(onSnapshot(query(collection(db, "creator_profiles"), where("approved", "==", true)), (snap) => {
-      state.creators = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      render();
-    }));
-    roleUnsubs.push(onSnapshot(query(collection(db, "shop_profiles"), where("approved", "==", true)), (snap) => {
-      state.shops = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      render();
-    }));
-    roleUnsubs.push(onSnapshot(query(collection(db, "chats"), where("participantUids", "array-contains", uid)), (snap) => {
-      state.chats = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      render();
-    }));
-    roleUnsubs.push(onSnapshot(query(collection(db, "unlockRequests"), where("requesterId", "==", uid)), (snap) => {
-      state.unlockRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      render();
-    }));
+    roleUnsubs.push(
+      safeOnSnapshot(
+        query(collection(db, "creator_profiles"), where("approved", "==", true)),
+        (snap) => {
+          state.creators = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          render();
+        },
+        "approved_creators"
+      )
+    );
+    roleUnsubs.push(
+      safeOnSnapshot(
+        query(collection(db, "shop_profiles"), where("approved", "==", true)),
+        (snap) => {
+          state.shops = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          render();
+        },
+        "approved_shops"
+      )
+    );
+    roleUnsubs.push(
+      safeOnSnapshot(
+        query(collection(db, "chats"), where("participantUids", "array-contains", uid)),
+        (snap) => {
+          state.chats = snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => safeTimestampMs(b.updatedAt) - safeTimestampMs(a.updatedAt));
+          render();
+        },
+        "my_chats"
+      )
+    );
+    roleUnsubs.push(
+      safeOnSnapshot(
+        query(collection(db, "unlockRequests"), where("requesterId", "==", uid)),
+        (snap) => {
+          state.unlockRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          render();
+        },
+        "my_unlockRequests"
+      )
+    );
   }
 }
 
@@ -462,7 +935,7 @@ async function ensureAdminSeedDefaults() {
       await setDoc(sRef, { ...DEFAULT_SETTINGS, updatedAt: serverTimestamp() });
     }
   } catch (err) {
-    console.warn("ensureAdminSeedDefaults skipped:", err);
+    console.warn("ensureAdminSeedDefaults skipped:", err?.message || err);
   }
 }
 
@@ -471,18 +944,22 @@ function openChatThread(chatId) {
   state.activeTab = "chats";
   state.contactWarning = "";
   state.activeMessages = [];
-  if (msgUnsub) { msgUnsub(); msgUnsub = null; }
+  if (msgUnsub) { try { msgUnsub(); } catch (_) {} msgUnsub = null; }
   if (!fb || !state.authUser) return render();
   const { db, fsMod } = fb;
-  const { collection, query, where, onSnapshot } = fsMod;
+  const { collection, query, where } = fsMod;
   const base = collection(db, "chats", chatId, "messages");
   const q = isAdminUser() ? base : query(base, where("participantUids", "array-contains", state.authUser.uid));
-  msgUnsub = onSnapshot(q, (snap) => {
-    state.activeMessages = snap.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0));
-    render();
-  });
+  msgUnsub = safeOnSnapshot(
+    q,
+    (snap) => {
+      state.activeMessages = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => safeTimestampMs(a.createdAt) - safeTimestampMs(b.createdAt));
+      render();
+    },
+    "chat_messages"
+  );
   render();
 }
 
@@ -490,6 +967,7 @@ function openChatThread(chatId) {
 
 function openCityPicker() {
   const modalRoot = document.getElementById("modal-root");
+  if (!modalRoot) return;
   const list = [ALL_CITIES, ...activeCities().map((c) => c.name)];
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="city-backdrop">
@@ -497,31 +975,34 @@ function openCityPicker() {
         <div class="sheet-handle"></div>
         <h2 style="margin:0;font-family:var(--font-display);font-size:20px;">Choose Your City</h2>
         <p style="margin:4px 0 12px;color:var(--slate-500);font-size:12.5px;">Live cities managed by CityCollab Admin.</p>
+        ${list.length === 1 ? `<div class="empty-card" style="padding:18px;margin-top:8px;"><p style="margin:0;font-size:12.5px;">No cities configured yet. Admin can add cities anytime.</p></div>` : ""}
         ${list.map((name) => `
-          <button class="city-option ${state.selectedCity === name ? "selected" : ""}" data-city="${esc(name)}">
+          <button class="city-option ${state.selectedCity === name ? "selected" : ""}" data-city="${esc(name)}" type="button">
             <span>${name === ALL_CITIES ? "🌐 All Cities" : "📍 " + esc(name)}</span>
             <span>${state.selectedCity === name ? "✓" : ""}</span>
           </button>
         `).join("")}
       </div>
     </div>`;
-  modalRoot.querySelector("#city-backdrop").addEventListener("click", (e) => {
+
+  modalRoot.querySelector("#city-backdrop")?.addEventListener("click", (e) => {
     if (e.target.id === "city-backdrop") closeModal();
   });
   modalRoot.querySelectorAll("[data-city]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      const city = btn.getAttribute("data-city");
+      const city = btn.getAttribute("data-city") || ALL_CITIES;
       state.selectedCity = city;
       closeModal();
       render();
-      if (fb && state.authUser && state.roleSelected) {
-        const { doc, updateDoc, serverTimestamp } = fb.fsMod;
+      if (fb && state.authUser && state.account && !isAdminUser()) {
         try {
-          await updateDoc(doc(fb.db, "users", state.authUser.uid), {
+          await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "users", state.authUser.uid), {
             selectedCity: city,
-            updatedAt: serverTimestamp()
+            updatedAt: fb.fsMod.serverTimestamp()
           });
-        } catch (err) { console.warn(err); }
+        } catch (err) {
+          console.warn("City update skipped:", err?.message || err);
+        }
       }
       showToast(`Filtered to ${city}`);
     });
@@ -529,24 +1010,25 @@ function openCityPicker() {
 }
 
 function openPaymentModal(chat) {
-  const fee = Number(state.settings.unlockFee || DEFAULT_SETTINGS.unlockFee);
-  const upiId = state.settings.upiId || DEFAULT_SETTINGS.upiId;
-  const payee = state.settings.adminDisplayName || DEFAULT_SETTINGS.adminDisplayName;
+  const modalRoot = document.getElementById("modal-root");
+  if (!modalRoot || !chat) return;
+  const fee = Number(state.settings?.unlockFee || DEFAULT_SETTINGS.unlockFee);
+  const upiId = state.settings?.upiId || DEFAULT_SETTINGS.upiId;
+  const payee = state.settings?.adminDisplayName || DEFAULT_SETTINGS.adminDisplayName;
+  const qrSrc = effectiveQrSrc();
   const upiGeneric = buildUpiUri("upi://pay", upiId, payee, fee);
   const phonePeLink = buildUpiUri("phonepe://pay", upiId, payee, fee);
   const gpayLink = buildUpiUri("tez://upi/pay", upiId, payee, fee);
   const paytmLink = buildUpiUri("paytmmp://pay", upiId, payee, fee);
 
   let proofDataUrl = chat.proofScreenshotBase64 || "";
-  let proofKb = null;
 
-  const modalRoot = document.getElementById("modal-root");
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="upi-backdrop">
       <div class="modal-sheet">
         <div class="sheet-handle"></div>
         <h2 style="margin:0;text-align:center;font-family:var(--font-display);font-size:20px;">Hire / Connect — ₹${fee}</h2>
-        <p style="margin:4px 0 10px;text-align:center;color:var(--slate-500);font-size:12.5px;">0% fee · Pay via UPI &amp; submit Screenshot or 12-digit UTR. Returning never auto-unlocks.</p>
+        <p style="margin:4px 0 10px;text-align:center;color:var(--slate-500);font-size:12.5px;">0% gateway fee · Pay via UPI &amp; submit Screenshot or 12-digit UTR. Returning never auto-unlocks.</p>
 
         <div class="upi-links-grid">
           <a class="upi-app-btn primary" href="${esc(phonePeLink)}">Pay ₹${fee} via PhonePe</a>
@@ -557,82 +1039,99 @@ function openPaymentModal(chat) {
           <a class="upi-app-btn emerald-outline" href="${esc(upiGeneric)}">Pay via Any UPI App</a>
         </div>
 
-        <div class="qr-box" style="width:100%;max-width:260px;">
-          ${state.settings.qrCodeBase64
-            ? `<img class="qr-image" src="${esc(state.settings.qrCodeBase64)}" alt="Admin UPI QR Code"/>`
-            : `<div class="qr-grid"><span>UPI ₹${fee}</span></div>`}
-          <div style="font-size:12px;font-weight:700;color:var(--slate-900);">${esc(payee)}</div>
-          <button class="btn btn-outline btn-sm" id="copy-upi-btn" style="margin-top:8px;">${esc(upiId)} · Copy UPI</button>
+        <div class="qr-box">
+          <img class="qr-image" id="live-qr-img" src="${esc(qrSrc)}" alt="CityCollab UPI QR Code"/>
+          <div style="font-size:12.5px;font-weight:700;color:var(--slate-900);">${esc(payee)}</div>
+          <div style="font-size:11.5px;color:var(--slate-500);margin-top:2px;">UPI: ${esc(upiId)}</div>
+          <button class="btn btn-outline btn-sm" id="copy-upi-btn" type="button" style="margin-top:8px;">Copy UPI</button>
         </div>
 
-        <label class="field-label" style="margin-top:14px;">Upload Payment Screenshot (Auto 80–120 KB)</label>
+        <label class="field-label" style="margin-top:14px;">Upload Payment Screenshot (Auto-compressed 80–120 KB)</label>
         <input id="proof-file-input" type="file" accept="image/*" class="field-input"/>
         <div id="proof-preview-wrap">
-          ${proofDataUrl ? `<img class="proof-preview-img" src="${esc(proofDataUrl)}" alt="Payment screenshot"/>` : ""}
+          ${proofDataUrl ? `<img class="proof-preview-img" src="${esc(proofDataUrl)}" alt="Payment proof preview"/>` : ""}
         </div>
 
         <div class="or-divider">— OR ENTER 12-DIGIT UTR —</div>
         <input id="utr-input" class="field-input" inputmode="numeric" maxlength="12" value="${esc(chat.utrNumber || "")}" placeholder="12-digit UTR / Ref Number (e.g. 436812904411)"/>
 
-        <button class="btn btn-emerald btn-block" id="submit-proof-btn" style="margin-top:14px;">Submit Proof for Admin Verification</button>
+        <button class="btn btn-emerald btn-block" id="submit-proof-btn" type="button" style="margin-top:14px;">Submit Proof for Admin Verification</button>
         <p class="trust-microcopy">${esc(trustCopy())}</p>
       </div>
     </div>`;
 
-  modalRoot.querySelector("#upi-backdrop").addEventListener("click", (e) => {
+  const qrImg = modalRoot.querySelector("#live-qr-img");
+  if (qrImg) {
+    qrImg.addEventListener("error", () => {
+      if (qrImg.getAttribute("src") !== DEFAULT_QR_PATH) {
+        qrImg.setAttribute("src", DEFAULT_QR_PATH);
+      }
+    });
+  }
+
+  modalRoot.querySelector("#upi-backdrop")?.addEventListener("click", (e) => {
     if (e.target.id === "upi-backdrop") closeModal();
   });
 
-  modalRoot.querySelector("#copy-upi-btn").addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText(upiId); } catch (_) {}
-    showToast(`Copied UPI: ${upiId}`);
+  modalRoot.querySelector("#copy-upi-btn")?.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(upiId);
+      showToast(`Copied UPI: ${upiId}`);
+    } catch (_) {
+      showToast(`UPI ID: ${upiId}`);
+    }
   });
 
-  modalRoot.querySelector("#proof-file-input").addEventListener("change", async (e) => {
-    const file = e.target.files?.[0];
+  modalRoot.querySelector("#proof-file-input")?.addEventListener("change", async (e) => {
+    const file = e.target?.files?.[0];
     if (!file) return;
     try {
       const { dataUrl, kb } = await compressImageFile(file);
       proofDataUrl = dataUrl;
-      proofKb = kb;
-      modalRoot.querySelector("#proof-preview-wrap").innerHTML =
-        `<img class="proof-preview-img" src="${esc(dataUrl)}" alt="Payment screenshot"/><div class="trust-microcopy">Compressed to ${kb} KB</div>`;
+      const wrap = modalRoot.querySelector("#proof-preview-wrap");
+      if (wrap) {
+        wrap.innerHTML = `<img class="proof-preview-img" src="${esc(dataUrl)}" alt="Payment screenshot"/><div class="trust-microcopy">Compressed to ${kb} KB</div>`;
+      }
     } catch (err) {
-      showToast(err.message || "Compression failed");
+      showToast(err?.message || "Could not compress screenshot.");
     }
   });
 
-  modalRoot.querySelector("#submit-proof-btn").addEventListener("click", async () => {
-    const utr = modalRoot.querySelector("#utr-input").value.replace(/\D/g, "").slice(0, 12);
+  modalRoot.querySelector("#submit-proof-btn")?.addEventListener("click", async () => {
+    if (!fb || !state.authUser) return showToast("Please sign in first.");
+    const utr = String(modalRoot.querySelector("#utr-input")?.value || "").replace(/\D/g, "").slice(0, 12);
     const hasUtr = utr.length === 12;
     const hasShot = Boolean(proofDataUrl && proofDataUrl.length >= 100);
     if (!hasUtr && !hasShot) {
       return showToast("Upload a payment screenshot or enter a valid 12-digit UTR.");
     }
     const proofType = hasUtr && hasShot ? "both" : hasShot ? "screenshot" : "utr";
-    const { db, fsMod } = fb;
-    const { doc, updateDoc, addDoc, collection, serverTimestamp } = fsMod;
+    const btn = modalRoot.querySelector("#submit-proof-btn");
+    if (btn) btn.disabled = true;
+
     try {
+      const { doc, updateDoc, addDoc, collection, serverTimestamp } = fb.fsMod;
       const chatUpdates = {
         unlockStatus: "pending_verification",
-        lastMessage: proofType === "both"
-          ? `UPI screenshot & UTR ${utr} submitted for verification.`
-          : proofType === "screenshot"
-            ? "UPI payment screenshot submitted for verification."
-            : `UTR ${utr} submitted for verification.`,
+        lastMessage:
+          proofType === "both"
+            ? `UPI screenshot & UTR ${utr} submitted for verification.`
+            : proofType === "screenshot"
+              ? "UPI payment screenshot submitted for verification."
+              : `UTR ${utr} submitted for verification.`,
         updatedAt: serverTimestamp()
       };
       if (hasUtr) chatUpdates.utrNumber = utr;
       if (hasShot) chatUpdates.proofScreenshotBase64 = proofDataUrl;
-      await updateDoc(doc(db, "chats", chat.id), chatUpdates);
+      await updateDoc(doc(fb.db, "chats", chat.id), chatUpdates);
 
-      await addDoc(collection(db, "unlockRequests"), {
+      await addDoc(collection(fb.db, "unlockRequests"), {
         chatId: chat.id,
         requesterId: state.authUser.uid,
-        requesterName: state.account?.displayName || state.authUser.displayName || "User",
-        requesterRole: state.activeRole,
-        targetName: state.activeRole === "shop" ? chat.creatorName : chat.shopName,
-        city: chat.city,
+        requesterName: String(state.account?.displayName || state.authUser.displayName || "User").slice(0, 80),
+        requesterRole: state.activeRole === "creator" ? "creator" : "shop",
+        targetName: String(state.activeRole === "shop" ? chat.creatorName : chat.shopName).slice(0, 80),
+        city: chat.city || "Bettiah",
         amount: fee,
         utrNumber: hasUtr ? utr : "",
         ...(hasShot ? { screenshotBase64: proofDataUrl } : {}),
@@ -643,89 +1142,130 @@ function openPaymentModal(chat) {
       });
 
       closeModal();
-      showToast("Proof submitted! Chat stays locked until Admin verifies money in bank/PhonePe.");
+      showToast("Proof submitted! Chat stays locked until Admin verifies payment.");
     } catch (err) {
-      showToast(err.message || "Could not submit proof.");
+      if (btn) btn.disabled = false;
+      showToast(err?.message || "Could not submit payment proof.");
     }
   });
 }
 
 /* --- VIEWS --- */
 
-function renderWelcome() {
+function renderHeader(title, subtitle, showCityAndBell = true) {
+  const unread = unreadNotificationCount();
   return `
-    <div class="hero-card">
-      <div class="brand-group">
-        ${LOGO_SVG}
-        <div>
-          <h1 class="brand-title">CityCollab</h1>
-          <div class="brand-subtitle">Verified Local Collabs</div>
+    <div class="dark-header">
+      <div class="header-row">
+        <div class="brand-group">
+          ${LOGO_SVG}
+          <div style="min-width:0;">
+            <h1 class="brand-title">${esc(title)}</h1>
+            <div class="brand-subtitle">${esc(subtitle)}</div>
+          </div>
         </div>
+        ${showCityAndBell ? `
+          <div class="header-actions">
+            <button class="city-pill" id="open-city-picker" type="button" aria-label="Choose city">📍 ${esc(state.selectedCity)} ▾</button>
+            <button class="bell-btn" id="open-alerts-btn" type="button" aria-label="Notifications">
+              ${BELL_ICON_SVG}
+              ${unread > 0 ? `<span class="bell-badge">${unread > 9 ? "9+" : unread}</span>` : ""}
+            </button>
+          </div>` : ""}
       </div>
-      <div class="hero-img-wrap">
-        <img src="./assets/hero-collab.jpg" alt="Young male local creator shaking hands with a young male shopkeeper"/>
-      </div>
-      <h2 class="hero-heading">Hire verified local creators.<br/>Grow your city business.</h2>
-      <p class="hero-copy">100% live Firebase Firestore marketplace — dynamic cities, Green Tick verification, and ₹${esc(state.settings.unlockFee)} Admin-First Escrow.</p>
-    </div>
-
-    <div class="section">
-      ${!state.firebaseConfigured ? `
-        <div class="setup-banner">
-          <strong>Live Firebase Setup Needed:</strong> Add your web app <code>apiKey</code> and <code>appId</code> inside <code>./app.js</code> (<code>FIREBASE_CONFIG</code>) to enable Google Sign-In &amp; live Firestore sync. Mock/demo data is disabled.
+      ${state.installAvailable && showCityAndBell ? `
+        <div class="header-subrow">
+          <span style="font-size:11px;color:var(--slate-400);">Install for faster offline shell &amp; full-screen mode</span>
+          <button class="install-pill-btn dark" id="install-app-btn" type="button">Install App</button>
         </div>` : ""}
-      <div class="feature-grid">
-        <div class="feature-tile"><div class="feature-icon">✓</div><div><strong>Green Tick</strong><span>Manual Admin Check</span></div></div>
-        <div class="feature-tile"><div class="feature-icon">🔒</div><div><strong>Contact Lock</strong><span>Zero Spam Calls</span></div></div>
-        <div class="feature-tile"><div class="feature-icon">₹${esc(state.settings.unlockFee)}</div><div><strong>UPI Deep Link</strong><span>0% Gateway Fee</span></div></div>
-        <div class="feature-tile"><div class="feature-icon">📍</div><div><strong>1-Tap Cities</strong><span>Live Admin Managed</span></div></div>
-      </div>
-      <div style="margin-top:16px;">
-        <button class="btn btn-emerald btn-block" id="google-signin-btn" ${!state.firebaseConfigured ? "disabled" : ""}>Sign in with Google</button>
+    </div>`;
+}
+
+function renderLoadingScreen() {
+  return `
+    <div class="state-screen">
+      <div class="spinner-emerald" role="status" aria-label="Loading CityCollab"></div>
+      <h2 class="state-title">CityCollab</h2>
+      <p class="state-sub">Verifying your live session…</p>
+    </div>`;
+}
+
+function renderErrorScreen() {
+  return `
+    <div class="state-screen">
+      <div class="error-card">
+        <div class="error-icon">!</div>
+        <h2 class="state-title">Connection Issue</h2>
+        <p class="state-sub">${esc(state.fatalError || "Something went wrong loading CityCollab.")}</p>
+        <button class="btn btn-primary btn-block" id="retry-boot-btn" type="button">Retry</button>
       </div>
     </div>`;
 }
 
-function renderRolePicker() {
+function renderLoginScreen() {
+  const configured = state.firebaseConfigured;
+  const busy = Boolean(state.signingInRole);
   return `
-    <div class="dark-header">
-      <div class="brand-group">${LOGO_SVG}<div><h1 class="brand-title">CityCollab</h1><div class="brand-subtitle">Verified Local Collabs</div></div></div>
-    </div>
-    <div class="section" style="padding-top:28px;">
-      ${VERIFIED_BADGE_HTML("Strict Role Separation")}
-      <h2 style="margin:14px 0 6px;font-family:var(--font-display);font-size:24px;">Welcome! Choose your role</h2>
-      <p style="margin:0 0 20px;color:var(--slate-600);font-size:13.5px;">Creators see ONLY Shops. Shops see ONLY Creators.</p>
-      <div class="card" id="pick-shop-btn" style="cursor:pointer;border:1.5px solid var(--emerald);">
-        <strong style="font-size:16px;">I'm a Shop / Business</strong>
-        <p style="margin:4px 0 0;color:var(--slate-600);font-size:12.5px;">Browse Admin-approved micro-creators and hire via ₹${esc(state.settings.unlockFee)} escrow chat.</p>
-      </div>
-      <div class="card" id="pick-creator-btn" style="cursor:pointer;">
-        <strong style="font-size:16px;">I'm a Micro-Creator</strong>
-        <p style="margin:4px 0 0;color:var(--slate-600);font-size:12.5px;">Browse verified shop campaigns &amp; barter offers. Real contact stays locked.</p>
+    <div class="login-screen">
+      <div class="login-card">
+        <div class="login-logo-wrap">${LOGO_SVG}</div>
+        <h1 class="login-brand-name">CityCollab</h1>
+        <p class="login-tagline">Verified Local Collabs</p>
+        <p class="login-desc">Connect Admin-approved local micro-creators with trusted city shops. 100% live Firestore &amp; zero spam calls.</p>
+
+        ${!configured ? `
+          <div class="setup-banner">
+            <strong>Live Firebase Config Needed:</strong> Add your Web App <code>apiKey</code> and <code>appId</code> inside <code>FIREBASE_CONFIG</code> in <code>./app.js</code> to activate Google Sign-In &amp; live Firestore. Zero demo/mock data is included.
+          </div>` : ""}
+
+        <button class="google-role-btn creator" id="login-creator-btn" type="button" ${!configured || busy ? "disabled" : ""}>
+          <span class="google-g-chip">${GOOGLE_G_SVG}</span>
+          <span>${state.signingInRole === "creator" ? "Signing in…" : "Creator — Continue with Google"}</span>
+        </button>
+
+        <button class="google-role-btn shop" id="login-shop-btn" type="button" ${!configured || busy ? "disabled" : ""}>
+          <span class="google-g-chip">${GOOGLE_G_SVG}</span>
+          <span>${state.signingInRole === "shop" ? "Signing in…" : "Shop / Business — Continue with Google"}</span>
+        </button>
+
+        <div class="login-trust-row">
+          <div class="login-trust-pill">✓ Green Tick Verified</div>
+          <div class="login-trust-pill">🔒 Contact Protected</div>
+          <div class="login-trust-pill">₹${esc(state.settings.unlockFee)} UPI Deep Link</div>
+          <div class="login-trust-pill">📍 Live City Filter</div>
+        </div>
+
+        ${state.installAvailable ? `
+          <button class="install-pill-btn" id="install-app-btn" type="button" style="margin-top:4px;">⬇ Install App</button>` : ""}
       </div>
     </div>`;
 }
 
 function renderShopBanner(shop) {
-  const tone = /food|cafe/i.test(shop.category || "")
+  const cat = String(shop?.category || "");
+  const tone = /food|cafe/i.test(cat)
     ? "tone-cafe"
-    : /mobile|tech/i.test(shop.category || "")
+    : /mobile|tech/i.test(cat)
       ? "tone-tech"
-      : "";
+      : /salon|beauty/i.test(cat)
+        ? "tone-beauty"
+        : "";
+
   if (shop.avatarBase64) {
     return `
       <div class="banner-wrap">
-        <img src="${esc(shop.avatarBase64)}" alt="${esc(shop.shopName)} storefront"/>
+        <img src="${esc(shop.avatarBase64)}" alt="${esc(shop.shopName || "Shop")} storefront"/>
         ${shop.approved ? `<div class="banner-badge-tr">${VERIFIED_BADGE_HTML()}</div>` : ""}
-        <div class="banner-chip-bl">${esc(shop.city)} · ${esc(shop.category)}</div>
+        <div class="banner-chip-bl">${esc(shop.city || "")} · ${esc(shop.category || "")}</div>
       </div>`;
   }
+
   return `
     <div class="auto-storefront ${tone}">
       <div class="auto-storefront-icon">${STOREFRONT_ICON_SVG}</div>
-      <h3 class="auto-storefront-name">${esc(shop.shopName || "Verified Local Shop")}</h3>
+      <h3 class="auto-storefront-name">${esc(shop.shopName || "Local Business")}</h3>
       ${shop.approved ? `<div class="banner-badge-tr">${VERIFIED_BADGE_HTML()}</div>` : ""}
-      <div class="banner-chip-bl">${esc(shop.city)} · ${esc(shop.category)}</div>
+      <div class="banner-chip-bl">${esc(shop.city || "")} · ${esc(shop.category || "")}</div>
     </div>`;
 }
 
@@ -733,50 +1273,57 @@ function renderFeed() {
   const cats = [ALL_CATEGORIES, ...activeCategories().map((c) => c.name)];
   const q = state.searchQuery.trim().toLowerCase();
   const isShop = state.activeRole === "shop";
-  const fee = Number(state.settings.unlockFee || DEFAULT_SETTINGS.unlockFee);
+  const fee = Number(state.settings?.unlockFee || DEFAULT_SETTINGS.unlockFee);
 
   const items = isShop
     ? state.creators.filter((c) =>
+        c &&
         c.approved &&
         (state.selectedCity === ALL_CITIES || c.city === state.selectedCity) &&
         (state.selectedCategory === ALL_CATEGORIES || c.category === state.selectedCategory) &&
-        (!q || (c.displayName + " " + c.category + " " + c.city + " " + (c.bio || "")).toLowerCase().includes(q))
+        (!q || `${c.displayName} ${c.category} ${c.city} ${c.bio || ""}`.toLowerCase().includes(q))
       )
     : state.shops.filter((s) =>
+        s &&
         s.approved &&
         (state.selectedCity === ALL_CITIES || s.city === state.selectedCity) &&
         (state.selectedCategory === ALL_CATEGORIES || s.category === state.selectedCategory) &&
-        (!q || (s.shopName + " " + s.campaignTitle + " " + s.category + " " + s.city).toLowerCase().includes(q))
+        (!q || `${s.shopName} ${s.campaignTitle} ${s.address || ""} ${s.category} ${s.city}`.toLowerCase().includes(q))
       );
 
+  const needsProfile =
+    !isAdminUser() &&
+    ((state.activeRole === "creator" && !state.myCreatorProfile) ||
+      (state.activeRole === "shop" && !state.myShopProfile));
+
   return `
-    <div class="dark-header">
-      <div class="header-row">
-        <div class="brand-group">
-          ${LOGO_SVG}
-          <div>
-            <h1 class="brand-title">CityCollab</h1>
-            <div class="brand-subtitle">Verified Local Collabs</div>
-          </div>
-        </div>
-        <button class="city-pill" id="open-city-picker">📍 ${esc(state.selectedCity)} ▾</button>
-      </div>
-      <div class="search-box">
+    ${renderHeader("CityCollab", "Verified Local Collabs", true)}
+    <div style="background:var(--slate-900);padding:0 16px 12px;">
+      <div class="search-box" style="margin-top:0;">
         <span style="color:var(--slate-400);">🔍</span>
-        <input id="feed-search" placeholder="Search ${isShop ? "creators" : "shop campaigns"} in ${esc(state.selectedCity)}..." value="${esc(state.searchQuery)}"/>
+        <input id="feed-search" placeholder="Search ${isShop ? "verified creators" : "shop campaigns"} in ${esc(state.selectedCity)}…" value="${esc(state.searchQuery)}"/>
       </div>
     </div>
 
     <div class="chips-row">
-      ${cats.map((c) => `<button class="chip ${state.selectedCategory === c ? "active" : ""}" data-cat="${esc(c)}">${esc(c)}</button>`).join("")}
+      ${cats.map((c) => `<button class="chip ${state.selectedCategory === c ? "active" : ""}" data-cat="${esc(c)}" type="button">${esc(c)}</button>`).join("")}
     </div>
 
     <div class="section" style="padding-top:4px;">
+      ${state.showOnboardingPrompt || needsProfile ? `
+        <div class="onboarding-banner">
+          <div>
+            <strong>Complete your ${state.activeRole === "creator" ? "Creator" : "Shop"} profile</strong>
+            <span>Set your city &amp; basic details to get your Green Tick badge.</span>
+          </div>
+          <button class="btn btn-emerald btn-sm" id="complete-profile-cta" type="button" style="width:auto;flex-shrink:0;">Complete</button>
+        </div>` : ""}
+
       ${items.length === 0 ? `
         <div class="empty-card">
           <div style="font-size:28px;">📍</div>
-          <h3>No approved ${isShop ? "creators" : "campaigns"} in ${esc(state.selectedCity)} yet</h3>
-          <p style="margin:0;font-size:12.5px;">Switch to All Cities or reset the category filter.</p>
+          <h3>No verified profiles in ${esc(state.selectedCity)} yet</h3>
+          <p style="margin:0;font-size:12.5px;">Approved ${isShop ? "creators" : "shop campaigns"} will appear live here as soon as Admin verifies them.</p>
         </div>` : isShop ? items.map((c) => `
         <article class="card">
           <div class="card-top">
@@ -799,7 +1346,7 @@ function renderFeed() {
             ${c.barterAccepted ? `<span class="pill pill-slate">Barter Accepted</span>` : ""}
           </div>
           <div class="lock-strip">🔒 Real Instagram/YouTube link &amp; WhatsApp number stay hidden until Admin unlocks.</div>
-          <button class="btn btn-emerald btn-block" data-hire="${esc(c.id)}">Hire / Connect — ₹${fee}</button>
+          <button class="btn btn-emerald btn-block" data-hire="${esc(c.id)}" type="button">Hire / Connect — ₹${fee}</button>
           <p class="trust-microcopy">${esc(trustCopy())}</p>
         </article>`).join("") : items.map((s) => `
         <article class="card card-flush">
@@ -807,12 +1354,13 @@ function renderFeed() {
           <div class="card-body">
             <div style="font-size:12px;font-weight:700;color:var(--emerald-dark);">${esc(s.shopName)}</div>
             <h3 class="card-name" style="margin-top:2px;">${esc(s.campaignTitle)}</h3>
+            ${s.address ? `<div class="card-address">📍 ${esc(s.address)}</div>` : ""}
             <p class="card-bio">${esc(s.campaignOffer)}</p>
             <div class="pill-row" style="margin-bottom:12px;">
               <span class="pill ${s.barterOffer && !s.budgetAmount ? "pill-amber" : "pill-emerald"}">${esc(s.budgetLabel)}</span>
               <span class="pill pill-slate">Escrow Protected</span>
             </div>
-            <button class="btn btn-emerald btn-block" data-apply="${esc(s.id)}">Apply / Talk to Admin</button>
+            <button class="btn btn-emerald btn-block" data-apply="${esc(s.id)}" type="button">Apply / Talk to Admin</button>
           </div>
         </article>`).join("")}
     </div>`;
@@ -821,13 +1369,16 @@ function renderFeed() {
 function renderChats() {
   if (state.openChatId) {
     const chat = state.chats.find((c) => c.id === state.openChatId);
-    if (!chat) { state.openChatId = null; return renderChats(); }
-    const fee = Number(state.settings.unlockFee || DEFAULT_SETTINGS.unlockFee);
+    if (!chat) {
+      state.openChatId = null;
+      return renderChats();
+    }
+    const fee = Number(state.settings?.unlockFee || DEFAULT_SETTINGS.unlockFee);
     return `
       <div class="chat-shell">
         <div class="dark-header">
           <div class="chat-header-row">
-            <button class="back-btn" id="chat-back">←</button>
+            <button class="back-btn" id="chat-back" type="button" aria-label="Back">←</button>
             <div style="flex:1;min-width:0;">
               <div style="font-weight:700;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(chat.dealTitle)}</div>
               <div style="font-size:11px;color:var(--slate-400);">${esc(chat.shopName)} ↔ ${esc(chat.creatorName)} · ${esc(chat.city)}</div>
@@ -842,35 +1393,33 @@ function renderChats() {
             ${chat.unlockedShopContact ? `<div>Shop: ${esc(chat.unlockedShopContact)}</div>` : ""}
           </div>` : `
           <div class="chat-banner locked">
-            <strong>🔒 ${chat.unlockStatus === "pending_verification" ? "Proof Pending Admin Check" : "Admin-First Chat Active · Direct Contact Locked"}</strong>
+            <strong>🔒 ${chat.unlockStatus === "pending_verification" ? "Proof Pending Admin Verification" : "Admin-First Chat Active · Contact Locked"}</strong>
             <div style="margin:4px 0 8px;">Returning from UPI never auto-unlocks. Pay ₹${fee} &amp; submit screenshot or 12-digit UTR.</div>
-            <button class="btn btn-emerald btn-block" id="open-upi-btn" style="min-height:46px;">${chat.unlockStatus === "pending_verification" ? "View UPI QR / Update Proof" : `Hire / Connect — ₹${fee}`}</button>
+            <button class="btn btn-emerald btn-block" id="open-upi-btn" type="button" style="min-height:46px;">${chat.unlockStatus === "pending_verification" ? "View QR / Update Proof" : `Hire / Connect — ₹${fee}`}</button>
           </div>`}
         <div class="messages-area">
-          ${state.activeMessages.map((m) => {
+          ${state.activeMessages.length === 0 ? `<div class="empty-card"><p style="margin:0;font-size:12.5px;">No messages yet. Say hello to start coordinating via Admin.</p></div>` : state.activeMessages.map((m) => {
             const cls = m.senderRole === "admin" ? "admin" : m.senderId === state.authUser?.uid ? "me" : "other";
             return `<div class="bubble ${cls}"><div class="bubble-sender">${esc(m.senderRole === "admin" ? "CityCollab Admin" : m.senderName)}</div><div>${esc(m.text)}</div></div>`;
           }).join("")}
         </div>
-        ${state.contactWarning ? `<div class="warning-strip" id="dismiss-warn">⚠️ ${esc(state.contactWarning)}</div>` : ""}
+        ${state.contactWarning ? `<div class="warning-strip" id="dismiss-warn">⚠️ ${esc(state.contactWarning)} (Tap to dismiss)</div>` : ""}
         <div class="composer">
-          <input id="chat-draft" placeholder="${chat.unlocked ? "Message directly..." : "Message Admin (no @handle or phone)..."}"/>
-          <button class="send-btn" id="chat-send">➤</button>
+          <input id="chat-draft" placeholder="${chat.unlocked ? "Message directly…" : "Message Admin (no @handle or phone)…"}"/>
+          <button class="send-btn" id="chat-send" type="button" aria-label="Send message">➤</button>
         </div>
       </div>`;
   }
 
   return `
-    <div class="dark-header">
-      <div class="brand-group">${LOGO_SVG}<div><h1 class="brand-title">Deal Chats</h1><div class="brand-subtitle">Admin-First Escrow threads</div></div></div>
-    </div>
+    ${renderHeader("Deal Chats", "Admin-First Escrow threads", true)}
     <div class="section">
       ${state.chats.length === 0
-        ? `<div class="empty-card"><h3>No deal chats yet</h3><p style="margin:0;font-size:12.5px;">Tap Hire / Connect or Apply on a verified card to start.</p></div>`
+        ? `<div class="empty-card"><div style="font-size:28px;">💬</div><h3>No deal chats yet</h3><p style="margin:0;font-size:12.5px;">Tap Hire / Connect or Apply on a verified card to start.</p></div>`
         : state.chats.map((c) => `
           <div class="card" data-open-chat="${esc(c.id)}" style="cursor:pointer;">
-            <div style="display:flex;justify-content:space-between;gap:8px;">
-              <strong style="font-size:14.5px;">${esc(c.dealTitle)}</strong>
+            <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
+              <strong style="font-size:14.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(c.dealTitle)}</strong>
               <span class="pill ${c.unlocked ? "pill-emerald" : c.unlockStatus === "pending_verification" ? "pill-amber" : "pill-slate"}">${c.unlocked ? "Unlocked" : c.unlockStatus === "pending_verification" ? "Proof Pending" : "Locked"}</span>
             </div>
             <div style="font-size:11.5px;color:var(--emerald-dark);margin-top:4px;">${esc(c.shopName)} ↔ ${esc(c.creatorName)} · ${esc(c.city)}</div>
@@ -880,24 +1429,28 @@ function renderChats() {
 }
 
 function renderAlerts() {
-  const list = state.notifications.filter((n) => {
-    const cityOk = n.targetCity === ALL_CITIES || state.selectedCity === ALL_CITIES || n.targetCity === state.selectedCity;
-    const roleOk = isAdminUser() || n.targetRole === "all" || n.targetRole === state.activeRole;
-    return cityOk && roleOk;
-  });
+  const list = visibleNotifications();
+  const seen = state.lastSeenNotifMs || 0;
   return `
-    <div class="dark-header">
-      <div class="brand-group">${LOGO_SVG}<div><h1 class="brand-title">City Alerts</h1><div class="brand-subtitle">Filtered for ${esc(state.selectedCity)}</div></div></div>
-    </div>
+    ${renderHeader("Notifications", isAdminUser() ? "Admin & Broadcast Alerts" : "Live updates & broadcasts", true)}
     <div class="section">
       ${list.length === 0
-        ? `<div class="empty-card"><h3>No alerts yet</h3><p style="margin:0;font-size:12.5px;">Admin broadcasts appear here live.</p></div>`
-        : list.map((n) => `
-          <div class="card">
-            <strong style="font-size:14.5px;">${esc(n.title)}</strong>
-            <p class="card-bio" style="margin:6px 0;">${esc(n.body)}</p>
-            <div class="pill-row"><span class="pill pill-emerald">${esc(n.targetCity)}</span><span class="pill pill-slate">${esc(n.fcmTopic)}</span></div>
-          </div>`).join("")}
+        ? `<div class="empty-card"><div style="font-size:28px;">🔔</div><h3>No notifications yet</h3><p style="margin:0;font-size:12.5px;">Approvals, direct chat unlocks, and live broadcasts appear here.</p></div>`
+        : list.map((n) => {
+            const unread = n.subTag === "Admin Alert" || (n.timeMs || 0) > seen;
+            return `
+              <div class="card notif-card ${unread ? "unread" : ""}" ${n.actionTab ? `data-notif-tab="${esc(n.actionTab)}" data-notif-adm="${n.actionAdminTab ?? 0}" style="cursor:pointer;"` : ""}>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <strong style="font-size:14.5px;">${esc(n.title)}</strong>
+                  ${unread ? `<span class="notif-dot" aria-label="Unread"></span>` : ""}
+                </div>
+                <p class="card-bio" style="margin:6px 0;">${esc(n.body)}</p>
+                <div class="pill-row">
+                  <span class="pill ${n.subTag === "Admin Alert" ? "pill-amber" : "pill-emerald"}">${esc(n.tag)}</span>
+                  ${n.timeMs ? `<span class="pill pill-slate">${esc(formatTimeAgo(n.timeMs))}</span>` : ""}
+                </div>
+              </div>`;
+          }).join("")}
     </div>`;
 }
 
@@ -905,134 +1458,179 @@ function renderProfile() {
   const isCreator = state.activeRole === "creator";
   const p = isCreator ? state.myCreatorProfile : state.myShopProfile;
   const c = state.myPrivateContact;
-  const name = isCreator ? (p?.displayName || state.account?.displayName || "") : (p?.shopName || state.account?.displayName || "");
+  const name = isCreator
+    ? (p?.displayName || state.account?.displayName || "")
+    : (p?.shopName || state.account?.displayName || "");
+  const cities = activeCities();
+  const cats = activeCategories();
+  const previewShopName = name || "Your Shop Name";
+  const previewImg = pendingAvatarData || p?.avatarBase64 || "";
+
   return `
-    <div class="dark-header">
-      <div class="brand-group">
-        ${LOGO_SVG}
-        <div>
-          <h1 class="brand-title">${isCreator ? "Creator Profile" : "Shop / Brand Profile"}</h1>
-          <div class="brand-subtitle">${esc(state.authUser?.email || "")}</div>
-        </div>
-      </div>
-    </div>
+    ${renderHeader(isCreator ? "Creator Profile" : "Shop / Business Profile", state.authUser?.email || "", true)}
     <div class="section">
+      ${!isCreator ? `
+        <div class="card card-flush">
+          ${previewImg
+            ? `<div class="banner-wrap"><img src="${esc(previewImg)}" alt="${esc(previewShopName)}"/></div>`
+            : `<div class="auto-storefront"><div class="auto-storefront-icon">${STOREFRONT_ICON_SVG}</div><h3 class="auto-storefront-name">${esc(previewShopName)}</h3><div class="banner-chip-bl">Auto-Storefront Preview</div></div>`}
+        </div>` : `
+        <div class="card" style="display:flex;align-items:center;gap:12px;">
+          <div class="avatar">${previewImg ? `<img src="${esc(previewImg)}" alt="${esc(name)}"/>` : esc(initialsOf(name))}</div>
+          <div style="flex:1;min-width:0;">
+            <strong style="font-size:15px;">${esc(name || "Creator")}</strong>
+            <div style="font-size:12px;color:var(--slate-500);margin-top:2px;">${p?.approved ? "✓ Green Tick Approved" : p ? "Pending Admin Verification" : "Submit profile for Green Tick"}</div>
+          </div>
+          ${p?.approved ? VERIFIED_BADGE_HTML("Approved") : ""}
+        </div>`}
+
       <div class="card">
-        <label class="field-label">Upload Photo (Optional · Auto 80–120 KB)</label>
+        <label class="field-label">${isCreator ? "Profile Photo (Optional · Auto 80–120 KB)" : "Shop Banner Photo (Optional — Leave blank for Auto-Storefront)"}</label>
         <input id="prof-avatar" type="file" accept="image/*" class="field-input"/>
-        <label class="field-label">${isCreator ? "Creator Name" : "Shop / Brand Name"}</label>
-        <input id="prof-name" class="field-input" value="${esc(name)}"/>
-        <label class="field-label">City</label>
-        <select id="prof-city" class="field-select">
-          ${activeCities().map((ci) => `<option value="${esc(ci.name)}" ${p?.city === ci.name ? "selected" : ""}>${esc(ci.name)}</option>`).join("")}
-        </select>
-        <label class="field-label">Category</label>
-        <select id="prof-cat" class="field-select">
-          ${activeCategories().map((ca) => `<option value="${esc(ca.name)}" ${p?.category === ca.name ? "selected" : ""}>${esc(ca.name)}</option>`).join("")}
-        </select>
-        <label class="field-label">${isCreator ? "Short Bio" : "Campaign Title"}</label>
-        <input id="prof-title" class="field-input" value="${esc(isCreator ? (p?.bio || "") : (p?.campaignTitle || ""))}"/>
+
+        <label class="field-label">${isCreator ? "Creator Name *" : "Shop / Business Name *"}</label>
+        <input id="prof-name" class="field-input" value="${esc(name)}" placeholder="${isCreator ? "Your creator name" : "e.g. Royal Men's Wear"}"/>
+
+        <label class="field-label">City *</label>
+        ${cities.length > 0 ? `
+          <select id="prof-city" class="field-select">
+            ${cities.map((ci) => `<option value="${esc(ci.name)}" ${(p?.city || state.selectedCity) === ci.name ? "selected" : ""}>${esc(ci.name)}</option>`).join("")}
+          </select>` : `
+          <input id="prof-city" class="field-input" value="${esc(p?.city || (state.selectedCity !== ALL_CITIES ? state.selectedCity : "Bettiah"))}" placeholder="Enter your city"/>`}
+
+        <label class="field-label">Category *</label>
+        ${cats.length > 0 ? `
+          <select id="prof-cat" class="field-select">
+            ${cats.map((ca) => `<option value="${esc(ca.name)}" ${p?.category === ca.name ? "selected" : ""}>${esc(ca.name)}</option>`).join("")}
+          </select>` : `
+          <input id="prof-cat" class="field-input" value="${esc(p?.category || "Clothing & Fashion")}" placeholder="Enter category"/>`}
+
+        ${!isCreator ? `
+          <label class="field-label">Shop Address *</label>
+          <input id="prof-address" class="field-input" value="${esc(p?.address || "")}" placeholder="e.g. Main Market Road, Near Clock Tower"/>` : ""}
+
+        <label class="field-label">${isCreator ? "Short Bio" : "Campaign Title *"}</label>
+        <input id="prof-title" class="field-input" value="${esc(isCreator ? (p?.bio || "") : (p?.campaignTitle || ""))}" placeholder="${isCreator ? "Local reels, food & lifestyle creator" : "e.g. Festive Collection Reel Shoot"}"/>
+
         ${isCreator ? `
           <div class="row-2">
-            <div><label class="field-label">Followers</label><input id="prof-followers" class="field-input" type="number" value="${esc(p?.followersCount || "")}"/></div>
-            <div><label class="field-label">Avg Views</label><input id="prof-views" class="field-input" type="number" value="${esc(p?.avgViewsCount || "")}"/></div>
+            <div><label class="field-label">Followers</label><input id="prof-followers" class="field-input" type="number" min="0" value="${esc(p?.followersCount || "")}" placeholder="12500"/></div>
+            <div><label class="field-label">Avg Views</label><input id="prof-views" class="field-input" type="number" min="0" value="${esc(p?.avgViewsCount || "")}" placeholder="4800"/></div>
           </div>` : `
-          <label class="field-label">Deliverables</label>
-          <input id="prof-offer" class="field-input" value="${esc(p?.campaignOffer || "1 Reel + 1 Story")}"/>`}
+          <label class="field-label">Offer / Deliverables *</label>
+          <input id="prof-offer" class="field-input" value="${esc(p?.campaignOffer || "")}" placeholder="e.g. 1 Reel + 2 Stories"/>`}
+
         <label class="field-label">${isCreator ? "Starting Rate (₹)" : "Budget (₹)"}</label>
-        <input id="prof-price" class="field-input" type="number" value="${esc(isCreator ? (p?.startingPrice || 500) : (p?.budgetAmount || 800))}"/>
+        <input id="prof-price" class="field-input" type="number" min="0" value="${esc(isCreator ? (p?.startingPrice ?? 500) : (p?.budgetAmount ?? 800))}"/>
+
         <div class="switch-row">
           <span>${isCreator ? "Barter Accepted" : "Free Product Barter Offer"}</span>
-          <input id="prof-barter" type="checkbox" ${((isCreator ? p?.barterAccepted : p?.barterOffer) ? "checked" : "")}/>
+          <input id="prof-barter" type="checkbox" ${(isCreator ? p?.barterAccepted : p?.barterOffer) ? "checked" : ""}/>
         </div>
-        <label class="field-label">Private Phone / WhatsApp (Admin Only)</label>
-        <input id="prof-phone" class="field-input" value="${esc(c?.phone || "")}"/>
+
+        <label class="field-label">Private Phone / WhatsApp (Admin Only) *</label>
+        <input id="prof-phone" class="field-input" inputmode="tel" value="${esc(c?.phone || "")}" placeholder="10-digit WhatsApp number"/>
+
         <label class="field-label">Instagram / YouTube URL (Admin Only)</label>
-        <input id="prof-url" class="field-input" value="${esc(c?.socialUrl || "")}"/>
-        <button class="btn btn-emerald btn-block" id="save-profile-btn" style="margin-top:14px;">Submit for Green Tick Verification</button>
+        <input id="prof-url" class="field-input" value="${esc(c?.socialUrl || "")}" placeholder="https://instagram.com/yourhandle"/>
+
+        <button class="btn btn-emerald btn-block" id="save-profile-btn" type="button" style="margin-top:14px;">Submit for Green Tick Verification</button>
       </div>
-      <button class="btn btn-danger-outline btn-block" id="signout-btn">Sign Out</button>
+
+      ${state.installAvailable ? `<button class="btn btn-outline btn-block" id="install-app-btn" type="button">⬇ Install CityCollab App</button>` : ""}
+      <button class="btn btn-danger-outline btn-block" id="signout-btn" type="button">Sign Out</button>
     </div>`;
 }
 
 function renderAdmin() {
+  // Strictly forbidden unless Firestore users/{uid}.role === "admin"
   if (!isAdminUser()) return "";
-  const counts = pendingCount();
-  const tabs = [`Approvals (${counts.pC + counts.pS})`, "Cities & Tags", `Unlocks (${counts.pU})`, "Chats & Push", "Settings"];
+  const counts = pendingCounts();
+  const tabs = [`Approvals (${counts.pC + counts.pS})`, "Cities & Tags", `Unlocks (${counts.pU})`, "Chats & Push", "App Settings"];
   let body = "";
 
   if (state.adminTab === 0) {
     body = `
-      <h3 style="margin:4px 0 8px;">Creators (${state.creators.length})</h3>
-      ${state.creators.map((c) => {
+      <h3 style="margin:4px 0 6px;font-size:15px;">Creators (${state.creators.length})</h3>
+      ${state.creators.length === 0 ? `<div class="empty-card"><p style="margin:0;font-size:12.5px;">No creator profiles submitted yet.</p></div>` : state.creators.map((c) => {
         const priv = state.adminPrivateContacts[c.userId];
         return `<div class="card">
-          <div style="display:flex;justify-content:space-between;gap:8px;">
-            <div><strong>${esc(c.displayName)}</strong><div style="font-size:11.5px;color:var(--slate-500);">${esc(c.city)} · ${esc(c.category)} · ${esc(c.followersLabel)}</div></div>
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">
+            <div>
+              <strong>${esc(c.displayName)}</strong>
+              <div style="font-size:11.5px;color:var(--slate-500);">${esc(c.city)} · ${esc(c.category)} · ${esc(c.followersLabel)} followers</div>
+            </div>
             ${c.approved ? VERIFIED_BADGE_HTML() : `<span class="pill pill-amber">${esc(c.approvalStatus)}</span>`}
           </div>
-          ${priv ? `<div style="font-size:11.5px;color:var(--slate-600);margin-top:6px;">📞 ${esc(priv.phone)} · 🔗 ${esc(priv.socialUrl)}</div>` : ""}
+          ${priv ? `<div style="font-size:11.5px;color:var(--slate-700);margin-top:8px;background:var(--slate-100);padding:8px 10px;border-radius:10px;">📞 ${esc(priv.phone || "—")} · 🔗 ${esc(priv.socialUrl || "—")}</div>` : ""}
           <div class="row-2" style="margin-top:10px;">
-            <button class="btn btn-emerald btn-sm" data-adm-cr="${esc(c.id)}" data-ok="1">Approve ✓</button>
-            <button class="btn btn-danger-outline btn-sm" data-adm-cr="${esc(c.id)}" data-ok="0">Reject</button>
+            <button class="btn btn-emerald btn-sm" data-adm-cr="${esc(c.id)}" data-uid="${esc(c.userId)}" data-name="${esc(c.displayName)}" data-city="${esc(c.city)}" data-ok="1" type="button">Approve ✓</button>
+            <button class="btn btn-danger-outline btn-sm" data-adm-cr="${esc(c.id)}" data-uid="${esc(c.userId)}" data-name="${esc(c.displayName)}" data-city="${esc(c.city)}" data-ok="0" type="button">Reject</button>
           </div>
         </div>`;
       }).join("")}
-      <h3 style="margin:12px 0 8px;">Shops (${state.shops.length})</h3>
-      ${state.shops.map((s) => `
-        <div class="card">
-          <div style="display:flex;justify-content:space-between;gap:8px;">
-            <div><strong>${esc(s.shopName)}</strong><div style="font-size:11.5px;color:var(--slate-500);">${esc(s.campaignTitle)} · ${esc(s.city)}</div></div>
+      <h3 style="margin:12px 0 6px;font-size:15px;">Shops (${state.shops.length})</h3>
+      ${state.shops.length === 0 ? `<div class="empty-card"><p style="margin:0;font-size:12.5px;">No shop profiles submitted yet.</p></div>` : state.shops.map((s) => {
+        const priv = state.adminPrivateContacts[s.userId];
+        return `<div class="card">
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">
+            <div>
+              <strong>${esc(s.shopName)}</strong>
+              <div style="font-size:11.5px;color:var(--slate-500);">${esc(s.campaignTitle)} · ${esc(s.city)}</div>
+              ${s.address ? `<div style="font-size:11.5px;color:var(--slate-500);">📍 ${esc(s.address)}</div>` : ""}
+            </div>
             ${s.approved ? VERIFIED_BADGE_HTML() : `<span class="pill pill-amber">${esc(s.approvalStatus)}</span>`}
           </div>
+          ${priv ? `<div style="font-size:11.5px;color:var(--slate-700);margin-top:8px;background:var(--slate-100);padding:8px 10px;border-radius:10px;">📞 ${esc(priv.phone || "—")} · 🔗 ${esc(priv.socialUrl || "—")}</div>` : ""}
           <div class="row-2" style="margin-top:10px;">
-            <button class="btn btn-emerald btn-sm" data-adm-sh="${esc(s.id)}" data-ok="1">Approve ✓</button>
-            <button class="btn btn-danger-outline btn-sm" data-adm-sh="${esc(s.id)}" data-ok="0">Reject</button>
+            <button class="btn btn-emerald btn-sm" data-adm-sh="${esc(s.id)}" data-uid="${esc(s.userId)}" data-name="${esc(s.shopName)}" data-city="${esc(s.city)}" data-ok="1" type="button">Approve ✓</button>
+            <button class="btn btn-danger-outline btn-sm" data-adm-sh="${esc(s.id)}" data-uid="${esc(s.userId)}" data-name="${esc(s.shopName)}" data-city="${esc(s.city)}" data-ok="0" type="button">Reject</button>
           </div>
-        </div>`).join("")}`;
+        </div>`;
+      }).join("")}`;
   } else if (state.adminTab === 1) {
     body = `
       <div class="card">
         <strong>Unlimited Cities</strong>
         <div style="display:flex;gap:8px;margin-top:8px;">
           <input id="new-city-input" class="field-input" placeholder="e.g. Muzaffarpur"/>
-          <button class="btn btn-emerald btn-sm" id="add-city-btn">Add</button>
+          <button class="btn btn-emerald btn-sm" id="add-city-btn" type="button" style="width:auto;">Add</button>
         </div>
       </div>
       ${state.cities.map((c) => `
         <div class="card" style="display:flex;justify-content:space-between;align-items:center;padding:12px;">
           <span><strong>${esc(c.name)}</strong> · ${c.active ? "Active" : "Hidden"}</span>
           <div style="display:flex;gap:6px;">
-            <button class="btn btn-outline btn-sm" data-toggle-city="${esc(c.id)}">${c.active ? "Hide" : "Show"}</button>
-            <button class="btn btn-danger-outline btn-sm" data-del-city="${esc(c.id)}">Del</button>
+            <button class="btn btn-outline btn-sm" data-toggle-city="${esc(c.id)}" type="button" style="width:auto;">${c.active ? "Hide" : "Show"}</button>
+            <button class="btn btn-danger-outline btn-sm" data-del-city="${esc(c.id)}" type="button" style="width:auto;">Del</button>
           </div>
         </div>`).join("")}
-      <div class="card" style="margin-top:12px;">
+      <div class="card" style="margin-top:8px;">
         <strong>Categories</strong>
         <div style="display:flex;gap:8px;margin-top:8px;">
           <input id="new-cat-input" class="field-input" placeholder="e.g. Fitness"/>
-          <button class="btn btn-slate btn-sm" id="add-cat-btn">Add</button>
+          <button class="btn btn-slate btn-sm" id="add-cat-btn" type="button" style="width:auto;">Add</button>
         </div>
       </div>
       ${state.categories.map((c) => `
         <div class="card" style="display:flex;justify-content:space-between;align-items:center;padding:12px;">
           <span><strong>${esc(c.name)}</strong></span>
-          <button class="btn btn-danger-outline btn-sm" data-del-cat="${esc(c.id)}">Del</button>
+          <button class="btn btn-danger-outline btn-sm" data-del-cat="${esc(c.id)}" type="button" style="width:auto;">Del</button>
         </div>`).join("")}`;
   } else if (state.adminTab === 2) {
-    body = `
-      ${state.unlockRequests.length === 0 ? `<div class="empty-card"><h3>No unlock requests yet</h3></div>` :
-        state.unlockRequests.map((r) => `
+    body = state.unlockRequests.length === 0
+      ? `<div class="empty-card"><h3>No ₹49 unlock requests yet</h3></div>`
+      : state.unlockRequests.map((r) => `
           <div class="card">
-            <div style="display:flex;justify-content:space-between;gap:8px;">
+            <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
               <strong>${esc(r.requesterName)} → ${esc(r.targetName)}</strong>
               <span class="pill ${r.status === "approved" ? "pill-emerald" : r.status === "rejected" ? "pill-rose" : "pill-amber"}">${esc(r.status)}</span>
             </div>
-            <div style="font-size:12px;color:var(--slate-600);margin-top:4px;">₹${esc(r.amount)} · ${esc(r.city)} · Proof: ${esc((r.proofType || "utr").toUpperCase())}${r.utrNumber ? ` · UTR: ${esc(r.utrNumber)}` : ""}</div>
+            <div style="font-size:12px;color:var(--slate-600);margin-top:4px;">₹${esc(r.amount)} · ${esc(r.city)} · Proof: ${esc(String(r.proofType || "utr").toUpperCase())}${r.utrNumber ? ` · UTR: ${esc(r.utrNumber)}` : ""}</div>
             ${r.screenshotBase64 ? `<img class="proof-preview-img" src="${esc(r.screenshotBase64)}" alt="Payment proof"/>` : ""}
-            <button class="btn btn-emerald btn-block" style="margin-top:10px;min-height:46px;" data-adm-unlock="${esc(r.chatId)}" data-req="${esc(r.id)}" data-val="1">Approve &amp; Unlock Direct Chat</button>
-            <button class="btn btn-danger-outline btn-block" style="margin-top:6px;min-height:44px;" data-adm-unlock="${esc(r.chatId)}" data-req="${esc(r.id)}" data-val="0">Reject / Keep Locked</button>
-          </div>`).join("")}`;
+            <button class="btn btn-emerald btn-block" style="margin-top:10px;" data-adm-unlock="${esc(r.chatId)}" data-req="${esc(r.id)}" data-requid="${esc(r.requesterId)}" data-city="${esc(r.city)}" data-val="1" type="button">Approve &amp; Unlock Direct Chat</button>
+            <button class="btn btn-danger-outline btn-block" style="margin-top:6px;" data-adm-unlock="${esc(r.chatId)}" data-req="${esc(r.id)}" data-requid="${esc(r.requesterId)}" data-city="${esc(r.city)}" data-val="0" type="button">Reject / Keep Locked</button>
+          </div>`).join("");
   } else if (state.adminTab === 3) {
     body = `
       <div class="card">
@@ -1043,393 +1641,696 @@ function renderAdmin() {
           <option value="${ALL_CITIES}">All Cities</option>
           ${activeCities().map((c) => `<option value="${esc(c.name)}">${esc(c.name)}</option>`).join("")}
         </select>
-        <button class="btn btn-emerald btn-block" id="bc-send-btn" style="margin-top:10px;">Send Broadcast</button>
+        <button class="btn btn-emerald btn-block" id="bc-send-btn" type="button" style="margin-top:10px;">Send Broadcast</button>
       </div>
-      ${state.chats.map((c) => `<div class="card" data-open-chat="${esc(c.id)}" style="cursor:pointer;"><strong>${esc(c.dealTitle)}</strong><div style="font-size:11.5px;color:var(--slate-500);">${c.unlocked ? "Unlocked" : "Locked"}</div></div>`).join("")}`;
+      ${state.chats.map((c) => `
+        <div class="card" data-open-chat="${esc(c.id)}" style="cursor:pointer;">
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
+            <strong>${esc(c.dealTitle)}</strong>
+            <span class="pill ${c.unlocked ? "pill-emerald" : "pill-amber"}">${c.unlocked ? "Unlocked" : "Locked"}</span>
+          </div>
+          <div style="font-size:11.5px;color:var(--slate-500);margin-top:4px;">${esc(c.shopName)} ↔ ${esc(c.creatorName)} · ${esc(c.city)}</div>
+        </div>`).join("")}`;
   } else {
+    const previewQr = pendingQrData || effectiveQrSrc();
     body = `
       <div class="card">
-        <strong>Live settings/app</strong>
+        <strong>Live App Settings (settings/app)</strong>
         <label class="field-label">Unlock Fee (₹)</label>
-        <input id="set-fee" class="field-input" type="number" value="${esc(state.settings.unlockFee)}"/>
+        <input id="set-fee" class="field-input" type="number" min="0" value="${esc(state.settings.unlockFee)}"/>
         <label class="field-label">Admin UPI ID</label>
         <input id="set-upi" class="field-input" value="${esc(state.settings.upiId)}"/>
         <label class="field-label">Payee Display Name</label>
         <input id="set-name" class="field-input" value="${esc(state.settings.adminDisplayName)}"/>
         <label class="field-label">Trust Micro-copy</label>
         <input id="set-policy" class="field-input" value="${esc(state.settings.refundPolicyText)}"/>
-        <label class="field-label">Upload Admin UPI QR Code Image</label>
+        <label class="field-label">QR Image URL (Default: ${esc(DEFAULT_QR_PATH)})</label>
+        <input id="set-qr-url" class="field-input" value="${esc(state.settings.qrImageUrl || DEFAULT_QR_PATH)}"/>
+        <label class="field-label">Upload / Replace QR Code Image (Auto 80–120 KB)</label>
         <input id="set-qr-file" type="file" accept="image/*" class="field-input"/>
-        ${state.settings.qrCodeBase64 ? `<img class="qr-image" style="margin-top:10px;" src="${esc(state.settings.qrCodeBase64)}" alt="QR Code"/>` : ""}
-        <button class="btn btn-emerald btn-block" id="save-settings-btn" style="margin-top:12px;">Save settings/app</button>
+        <div style="text-align:center;margin-top:10px;">
+          <img class="qr-image" id="admin-qr-preview" src="${esc(previewQr)}" alt="UPI QR preview"/>
+        </div>
+        <button class="btn btn-emerald btn-block" id="save-settings-btn" type="button" style="margin-top:12px;">Save App Settings</button>
       </div>`;
   }
 
   return `
-    <div class="dark-header"><div class="brand-group">${LOGO_SVG}<div><h1 class="brand-title">Admin Dashboard</h1><div class="brand-subtitle">Verified role === "admin"</div></div></div></div>
-    <div class="admin-tabs">${tabs.map((t, i) => `<button class="admin-tab ${state.adminTab === i ? "active" : ""}" data-adm-tab="${i}">${esc(t)}</button>`).join("")}</div>
+    ${renderHeader("Admin Panel", "role === \"admin\" verified", true)}
+    <div class="admin-tabs">${tabs.map((t, i) => `<button class="admin-tab ${state.adminTab === i ? "active" : ""}" data-adm-tab="${i}" type="button">${esc(t)}</button>`).join("")}</div>
     <div class="section">${body}</div>`;
 }
 
 function renderBottomNav() {
-  const counts = pendingCount();
+  const counts = pendingCounts();
+  const unread = unreadNotificationCount();
   const items = [
-    ["feed", "Explore", "🧭"],
-    ["chats", "Chats", "💬"],
-    ["alerts", "Alerts", "🔔"],
-    ["profile", "Profile", "👤"]
+    ["feed", "Explore", "🧭", 0],
+    ["chats", "Chats", "💬", 0],
+    ["alerts", "Alerts", "🔔", unread],
+    ["profile", "Profile", "👤", 0]
   ];
-  if (isAdminUser()) items.push(["admin", "Admin", "🛡️"]);
+  if (isAdminUser()) {
+    items.push(["admin", "Admin", "🛡️", counts.total]);
+  }
   return `
     <nav class="bottom-nav">
-      ${items.map(([id, label, icon]) => `
-        <button class="nav-item ${state.activeTab === id ? "active" : ""}" data-tab="${id}">
+      ${items.map(([id, label, icon, badge]) => `
+        <button class="nav-item ${state.activeTab === id ? "active" : ""}" data-tab="${id}" type="button">
           <span class="nav-icon">${icon}</span>
           <span>${label}</span>
-          ${id === "admin" && counts.total > 0 ? `<span class="nav-badge">${counts.total}</span>` : ""}
+          ${badge > 0 ? `<span class="nav-badge">${badge > 9 ? "9+" : badge}</span>` : ""}
         </button>`).join("")}
     </nav>`;
 }
 
+/* --- RENDER ENGINE (with try/catch so screen is never blank) --- */
+
 function render() {
   const appEl = document.getElementById("app");
   if (!appEl) return;
-  if (!state.authUser) {
-    appEl.innerHTML = renderWelcome();
-    bindWelcome();
-    return;
-  }
-  if (!state.roleSelected) {
-    appEl.innerHTML = renderRolePicker();
-    bindRolePicker();
-    return;
-  }
-  let view = "";
-  if (state.activeTab === "feed") view = renderFeed();
-  else if (state.activeTab === "chats") view = renderChats();
-  else if (state.activeTab === "alerts") view = renderAlerts();
-  else if (state.activeTab === "profile") view = renderProfile();
-  else if (state.activeTab === "admin" && isAdminUser()) view = renderAdmin();
-  else view = renderFeed();
 
-  appEl.innerHTML = `<main style="flex:1;padding-bottom:${state.openChatId ? "0" : "76px"};">${view}</main>${state.openChatId ? "" : renderBottomNav()}`;
-  bindMain();
-}
-
-function bindWelcome() {
-  const btn = document.getElementById("google-signin-btn");
-  if (btn && fb) {
-    btn.addEventListener("click", async () => {
-      try {
-        const provider = new fb.authMod.GoogleAuthProvider();
-        await fb.authMod.signInWithPopup(fb.auth, provider);
-      } catch (err) {
-        showToast(err.message || "Sign-in cancelled");
-      }
-    });
-  }
-}
-
-function bindRolePicker() {
-  const saveRole = async (role) => {
-    const { doc, setDoc, serverTimestamp } = fb.fsMod;
-    try {
-      await setDoc(doc(fb.db, "users", state.authUser.uid), {
-        userId: state.authUser.uid,
-        displayName: state.authUser.displayName || "CityCollab User",
-        role,
-        selectedCity: activeCities()[0]?.name || "Bettiah",
-        fcmTokenReady: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
+  try {
+    if (state.fatalError) {
+      appEl.innerHTML = renderErrorScreen();
+      document.getElementById("retry-boot-btn")?.addEventListener("click", () => {
+        initFirebase();
       });
-    } catch (err) { showToast(err.message || "Failed to save role"); }
-  };
-  document.getElementById("pick-shop-btn")?.addEventListener("click", () => saveRole("shop"));
-  document.getElementById("pick-creator-btn")?.addEventListener("click", () => saveRole("creator"));
+      window.__ccAppMounted = true;
+      return;
+    }
+
+    if (state.authChecking) {
+      appEl.innerHTML = renderLoadingScreen();
+      window.__ccAppMounted = true;
+      return;
+    }
+
+    if (!state.authUser) {
+      appEl.innerHTML = renderLoginScreen();
+      bindLogin();
+      window.__ccAppMounted = true;
+      return;
+    }
+
+    let view = "";
+    if (state.activeTab === "feed") view = renderFeed();
+    else if (state.activeTab === "chats") view = renderChats();
+    else if (state.activeTab === "alerts") view = renderAlerts();
+    else if (state.activeTab === "profile") view = renderProfile();
+    else if (state.activeTab === "admin" && isAdminUser()) view = renderAdmin();
+    else view = renderFeed();
+
+    appEl.innerHTML = `<main style="flex:1;padding-bottom:${state.openChatId ? "0" : "76px"};">${view}</main>${state.openChatId ? "" : renderBottomNav()}`;
+    bindMain();
+    window.__ccAppMounted = true;
+  } catch (err) {
+    console.error("[CityCollab] Render crash prevented:", err);
+    appEl.innerHTML = `
+      <div class="state-screen">
+        <div class="error-card">
+          <div class="error-icon">!</div>
+          <h2 class="state-title">Display Error</h2>
+          <p class="state-sub">${esc(err?.message || "An unexpected UI error occurred.")}</p>
+          <button class="btn btn-primary btn-block" type="button" onclick="window.location.reload()">Retry</button>
+        </div>
+      </div>`;
+    window.__ccAppMounted = true;
+  }
 }
 
-let pendingAvatarData = "";
-let pendingQrData = null;
+/* --- EVENT BINDINGS --- */
+
+function bindLogin() {
+  document.getElementById("login-creator-btn")?.addEventListener("click", () => handleDualGoogleSignIn("creator"));
+  document.getElementById("login-shop-btn")?.addEventListener("click", () => handleDualGoogleSignIn("shop"));
+  document.getElementById("install-app-btn")?.addEventListener("click", triggerInstallPrompt);
+}
 
 function bindMain() {
+  document.getElementById("install-app-btn")?.addEventListener("click", triggerInstallPrompt);
+
+  document.getElementById("open-alerts-btn")?.addEventListener("click", () => {
+    state.activeTab = "alerts";
+    state.openChatId = null;
+    markNotificationsSeen();
+    render();
+  });
+
+  document.getElementById("complete-profile-cta")?.addEventListener("click", () => {
+    state.showOnboardingPrompt = false;
+    state.activeTab = "profile";
+    state.openChatId = null;
+    render();
+  });
+
   document.querySelectorAll("[data-tab]").forEach((b) => {
     b.addEventListener("click", () => {
       const tab = b.getAttribute("data-tab");
       if (tab === "admin" && !isAdminUser()) return;
       state.activeTab = tab;
       state.openChatId = null;
+      if (tab === "alerts") markNotificationsSeen();
       render();
     });
   });
 
+  document.querySelectorAll("[data-notif-tab]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const t = el.getAttribute("data-notif-tab");
+      if (t === "admin" && isAdminUser()) {
+        state.activeTab = "admin";
+        state.adminTab = Number(el.getAttribute("data-notif-adm") || 0);
+        render();
+      }
+    });
+  });
+
   document.getElementById("open-city-picker")?.addEventListener("click", openCityPicker);
+
   document.getElementById("feed-search")?.addEventListener("input", (e) => {
     state.searchQuery = e.target.value;
     render();
     const el = document.getElementById("feed-search");
-    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+    if (el) {
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
   });
+
   document.querySelectorAll("[data-cat]").forEach((b) => {
-    b.addEventListener("click", () => { state.selectedCategory = b.getAttribute("data-cat"); render(); });
+    b.addEventListener("click", () => {
+      state.selectedCategory = b.getAttribute("data-cat") || ALL_CATEGORIES;
+      render();
+    });
   });
 
   document.querySelectorAll("[data-hire]").forEach((b) => {
     b.addEventListener("click", async () => {
-      const creator = state.creators.find((c) => c.id === b.getAttribute("data-hire"));
-      if (!creator || !fb) return;
-      const chatId = slugId(`deal_${state.authUser.uid.slice(0, 18)}_${creator.userId.slice(0, 18)}`);
-      const { doc, getDoc, setDoc, serverTimestamp } = fb.fsMod;
-      const ref = doc(fb.db, "chats", chatId);
-      if (!(await getDoc(ref)).exists()) {
-        await setDoc(ref, {
-          creatorUserId: creator.userId,
-          shopUserId: state.authUser.uid,
-          creatorName: creator.displayName,
-          shopName: state.account?.displayName || state.authUser.displayName || "Shop",
-          creatorProfileId: creator.id,
-          initiatorUserId: state.authUser.uid,
-          initiatorRole: "shop",
-          city: creator.city,
-          dealTitle: `Hire ${creator.displayName} · ${creator.category}`,
-          participantUids: [state.authUser.uid, creator.userId],
-          unlocked: false,
-          unlockStatus: "locked",
-          unlockFee: Number(state.settings.unlockFee || DEFAULT_SETTINGS.unlockFee),
-          lastMessage: "Deal chat started with CityCollab Admin.",
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        });
+      try {
+        const creator = state.creators.find((c) => c.id === b.getAttribute("data-hire"));
+        if (!creator || !fb || !state.authUser) return;
+        const chatId = slugId(`deal_${state.authUser.uid.slice(0, 18)}_${creator.userId.slice(0, 18)}`);
+        const { doc, getDoc, setDoc, serverTimestamp } = fb.fsMod;
+        const ref = doc(fb.db, "chats", chatId);
+        if (!(await getDoc(ref)).exists()) {
+          await setDoc(ref, {
+            creatorUserId: creator.userId,
+            shopUserId: state.authUser.uid,
+            creatorName: String(creator.displayName || "Creator").slice(0, 80),
+            shopName: String(state.myShopProfile?.shopName || state.account?.displayName || state.authUser.displayName || "Shop").slice(0, 80),
+            creatorProfileId: creator.id,
+            initiatorUserId: state.authUser.uid,
+            initiatorRole: "shop",
+            city: creator.city || "Bettiah",
+            dealTitle: `Hire ${creator.displayName} · ${creator.category}`.slice(0, 140),
+            participantUids: [state.authUser.uid, creator.userId],
+            unlocked: false,
+            unlockStatus: "locked",
+            unlockFee: Number(state.settings?.unlockFee || DEFAULT_SETTINGS.unlockFee),
+            lastMessage: "Deal chat started with CityCollab Admin.",
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          });
+        }
+        openChatThread(chatId);
+      } catch (err) {
+        showToast(err?.message || "Could not open deal chat.");
       }
-      openChatThread(chatId);
     });
   });
 
   document.querySelectorAll("[data-apply]").forEach((b) => {
     b.addEventListener("click", async () => {
-      const shop = state.shops.find((s) => s.id === b.getAttribute("data-apply"));
-      if (!shop || !fb) return;
-      const chatId = slugId(`deal_${shop.userId.slice(0, 18)}_${state.authUser.uid.slice(0, 18)}`);
-      const { doc, getDoc, setDoc, serverTimestamp } = fb.fsMod;
-      const ref = doc(fb.db, "chats", chatId);
-      if (!(await getDoc(ref)).exists()) {
-        await setDoc(ref, {
-          creatorUserId: state.authUser.uid,
-          shopUserId: shop.userId,
-          creatorName: state.account?.displayName || state.authUser.displayName || "Creator",
-          shopName: shop.shopName,
-          shopProfileId: shop.id,
-          initiatorUserId: state.authUser.uid,
-          initiatorRole: "creator",
-          city: shop.city,
-          dealTitle: `Apply: ${shop.campaignTitle}`,
-          participantUids: [shop.userId, state.authUser.uid],
-          unlocked: false,
-          unlockStatus: "locked",
-          unlockFee: Number(state.settings.unlockFee || DEFAULT_SETTINGS.unlockFee),
-          lastMessage: "Applied via Admin-First Escrow chat.",
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        });
+      try {
+        const shop = state.shops.find((s) => s.id === b.getAttribute("data-apply"));
+        if (!shop || !fb || !state.authUser) return;
+        const chatId = slugId(`deal_${shop.userId.slice(0, 18)}_${state.authUser.uid.slice(0, 18)}`);
+        const { doc, getDoc, setDoc, serverTimestamp } = fb.fsMod;
+        const ref = doc(fb.db, "chats", chatId);
+        if (!(await getDoc(ref)).exists()) {
+          await setDoc(ref, {
+            creatorUserId: state.authUser.uid,
+            shopUserId: shop.userId,
+            creatorName: String(state.myCreatorProfile?.displayName || state.account?.displayName || state.authUser.displayName || "Creator").slice(0, 80),
+            shopName: String(shop.shopName || "Shop").slice(0, 80),
+            shopProfileId: shop.id,
+            initiatorUserId: state.authUser.uid,
+            initiatorRole: "creator",
+            city: shop.city || "Bettiah",
+            dealTitle: `Apply: ${shop.campaignTitle}`.slice(0, 140),
+            participantUids: [shop.userId, state.authUser.uid],
+            unlocked: false,
+            unlockStatus: "locked",
+            unlockFee: Number(state.settings?.unlockFee || DEFAULT_SETTINGS.unlockFee),
+            lastMessage: "Applied via Admin-First Escrow chat.",
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          });
+        }
+        openChatThread(chatId);
+      } catch (err) {
+        showToast(err?.message || "Could not start application chat.");
       }
-      openChatThread(chatId);
     });
   });
 
   document.querySelectorAll("[data-open-chat]").forEach((el) => {
     el.addEventListener("click", () => openChatThread(el.getAttribute("data-open-chat")));
   });
-  document.getElementById("chat-back")?.addEventListener("click", () => { state.openChatId = null; render(); });
+
+  document.getElementById("chat-back")?.addEventListener("click", () => {
+    state.openChatId = null;
+    if (msgUnsub) { try { msgUnsub(); } catch (_) {} msgUnsub = null; }
+    render();
+  });
+
   document.getElementById("open-upi-btn")?.addEventListener("click", () => {
     const chat = state.chats.find((c) => c.id === state.openChatId);
     if (chat) openPaymentModal(chat);
   });
-  document.getElementById("chat-send")?.addEventListener("click", async () => {
-    const input = document.getElementById("chat-draft");
-    const text = (input?.value || "").trim();
-    const chat = state.chats.find((c) => c.id === state.openChatId);
-    if (!text || !chat || !fb) return;
-    if (!chat.unlocked && !isAdminUser()) {
-      const warn = inspectContactLeak(text);
-      if (warn) { state.contactWarning = warn; return render(); }
-    }
-    const { addDoc, collection, updateDoc, doc, serverTimestamp } = fb.fsMod;
-    await addDoc(collection(fb.db, "chats", chat.id, "messages"), {
-      senderId: state.authUser.uid,
-      senderName: isAdminUser() ? "CityCollab Admin" : (state.account?.displayName || "User"),
-      senderRole: isAdminUser() ? "admin" : state.activeRole,
-      text,
-      participantUids: chat.participantUids,
-      audience: chat.unlocked ? "direct" : "admin_only",
-      warningFlag: false,
-      createdAt: serverTimestamp()
-    });
-    await updateDoc(doc(fb.db, "chats", chat.id), { lastMessage: text.slice(0, 180), updatedAt: serverTimestamp() });
+
+  document.getElementById("dismiss-warn")?.addEventListener("click", () => {
     state.contactWarning = "";
     render();
   });
 
+  const sendMessage = async () => {
+    try {
+      const input = document.getElementById("chat-draft");
+      const text = String(input?.value || "").trim();
+      const chat = state.chats.find((c) => c.id === state.openChatId);
+      if (!text || !chat || !fb || !state.authUser) return;
+      if (!chat.unlocked && !isAdminUser()) {
+        const warn = inspectContactLeak(text);
+        if (warn) {
+          state.contactWarning = warn;
+          return render();
+        }
+      }
+      const { addDoc, collection, updateDoc, doc, serverTimestamp } = fb.fsMod;
+      await addDoc(collection(fb.db, "chats", chat.id, "messages"), {
+        senderId: state.authUser.uid,
+        senderName: isAdminUser() ? "CityCollab Admin" : String(state.account?.displayName || "User").slice(0, 80),
+        senderRole: isAdminUser() ? "admin" : state.activeRole,
+        text: text.slice(0, 1000),
+        participantUids: chat.participantUids,
+        audience: chat.unlocked ? "direct" : "admin_only",
+        warningFlag: false,
+        createdAt: serverTimestamp()
+      });
+      await updateDoc(doc(fb.db, "chats", chat.id), {
+        lastMessage: text.slice(0, 180),
+        updatedAt: serverTimestamp()
+      });
+      state.contactWarning = "";
+      render();
+    } catch (err) {
+      showToast(err?.message || "Failed to send message.");
+    }
+  };
+
+  document.getElementById("chat-send")?.addEventListener("click", sendMessage);
+  document.getElementById("chat-draft")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage();
+    }
+  });
+
   document.getElementById("prof-avatar")?.addEventListener("change", async (e) => {
-    const f = e.target.files?.[0];
+    const f = e.target?.files?.[0];
     if (!f) return;
-    const { dataUrl, kb } = await compressImageFile(f);
-    pendingAvatarData = dataUrl;
-    showToast(`Photo compressed to ${kb} KB`);
+    try {
+      const { dataUrl, kb } = await compressImageFile(f);
+      pendingAvatarData = dataUrl;
+      showToast(`Photo compressed to ${kb} KB`);
+      render();
+    } catch (err) {
+      showToast(err?.message || "Could not compress image.");
+    }
   });
 
   document.getElementById("save-profile-btn")?.addEventListener("click", async () => {
-    const { doc, setDoc, getDoc, updateDoc, serverTimestamp } = fb.fsMod;
-    const uid = state.authUser.uid;
-    const isCr = state.activeRole === "creator";
-    const name = document.getElementById("prof-name").value.trim();
-    const city = document.getElementById("prof-city").value;
-    const cat = document.getElementById("prof-cat").value;
-    const title = document.getElementById("prof-title").value.trim();
-    const price = Number(document.getElementById("prof-price").value) || 0;
-    const barter = document.getElementById("prof-barter").checked;
-    const phone = document.getElementById("prof-phone").value.trim();
-    const url = document.getElementById("prof-url").value.trim();
-    if (name.length < 2 || phone.length < 6) return showToast("Enter a valid name and private phone number.");
+    if (!fb || !state.authUser) return;
+    try {
+      const { doc, setDoc, getDoc, updateDoc, serverTimestamp } = fb.fsMod;
+      const uid = state.authUser.uid;
+      const isCr = state.activeRole === "creator";
+      const name = String(document.getElementById("prof-name")?.value || "").trim();
+      const city = String(document.getElementById("prof-city")?.value || "Bettiah").trim();
+      const cat = String(document.getElementById("prof-cat")?.value || "Clothing & Fashion").trim();
+      const title = String(document.getElementById("prof-title")?.value || "").trim();
+      const price = Math.max(0, Math.round(Number(document.getElementById("prof-price")?.value) || 0));
+      const barter = Boolean(document.getElementById("prof-barter")?.checked);
+      const phone = String(document.getElementById("prof-phone")?.value || "").trim();
+      const url = String(document.getElementById("prof-url")?.value || "").trim();
+      const address = String(document.getElementById("prof-address")?.value || "").trim();
+      const offer = String(document.getElementById("prof-offer")?.value || "").trim();
 
-    const col = isCr ? "creator_profiles" : "shop_profiles";
-    const docId = slugId((isCr ? "cr_" : "sh_") + uid);
-    const ref = doc(fb.db, col, docId);
-    const exists = (await getDoc(ref)).exists();
-    const payload = isCr ? {
-      displayName: name, handleMasked: maskHandle(url || name), city, category: cat, bio: title,
-      followersCount: Number(document.getElementById("prof-followers")?.value) || 0,
-      followersLabel: compactNum(document.getElementById("prof-followers")?.value),
-      avgViewsCount: Number(document.getElementById("prof-views")?.value) || 0,
-      avgViewsLabel: compactNum(document.getElementById("prof-views")?.value),
-      startingPrice: price, barterAccepted: barter, approved: false, approvalStatus: "pending",
-      ...(pendingAvatarData ? { avatarBase64: pendingAvatarData } : {}), updatedAt: serverTimestamp()
-    } : {
-      shopName: name, city, category: cat, campaignTitle: title,
-      campaignOffer: document.getElementById("prof-offer")?.value.trim() || "1 Reel + 1 Story",
-      budgetLabel: barter && price === 0 ? "Free Product Barter" : barter ? `₹${price} + Barter` : `₹${price} Paid`,
-      budgetAmount: price, barterOffer: barter, approved: false, approvalStatus: "pending",
-      ...(pendingAvatarData ? { avatarBase64: pendingAvatarData } : {}), updatedAt: serverTimestamp()
-    };
-    if (exists) await updateDoc(ref, payload);
-    else await setDoc(ref, { userId: uid, ...payload, createdAt: serverTimestamp() });
+      if (name.length < 2) return showToast("Enter a valid name (at least 2 characters).");
+      if (phone.length < 6) return showToast("Enter a valid private phone/WhatsApp number.");
+      if (!isCr && title.length < 2) return showToast("Enter a campaign title for your shop.");
+      if (!isCr && offer.length < 2) return showToast("Enter your deliverables / offer.");
 
-    const cRef = doc(fb.db, "private_contacts", uid);
-    const cExists = (await getDoc(cRef)).exists();
-    if (cExists) await updateDoc(cRef, { phone, socialUrl: url, updatedAt: serverTimestamp() });
-    else await setDoc(cRef, { userId: uid, phone, socialUrl: url, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
-    showToast("Submitted for Admin Green Tick verification!");
+      const col = isCr ? "creator_profiles" : "shop_profiles";
+      const docId = slugId((isCr ? "cr_" : "sh_") + uid);
+      const ref = doc(fb.db, col, docId);
+      const exists = (await getDoc(ref)).exists();
+
+      const payload = isCr
+        ? {
+            displayName: name.slice(0, 80),
+            handleMasked: maskHandle(url || name),
+            city: city.slice(0, 60),
+            category: cat.slice(0, 60),
+            bio: title.slice(0, 300),
+            followersCount: Math.max(0, Math.round(Number(document.getElementById("prof-followers")?.value) || 0)),
+            followersLabel: compactNum(document.getElementById("prof-followers")?.value),
+            avgViewsCount: Math.max(0, Math.round(Number(document.getElementById("prof-views")?.value) || 0)),
+            avgViewsLabel: compactNum(document.getElementById("prof-views")?.value),
+            startingPrice: price,
+            barterAccepted: barter,
+            approved: false,
+            approvalStatus: "pending",
+            ...(pendingAvatarData ? { avatarBase64: pendingAvatarData } : {}),
+            updatedAt: serverTimestamp()
+          }
+        : {
+            shopName: name.slice(0, 80),
+            city: city.slice(0, 60),
+            category: cat.slice(0, 60),
+            address: address.slice(0, 200),
+            campaignTitle: title.slice(0, 120),
+            campaignOffer: offer.slice(0, 200),
+            budgetLabel: barter && price === 0 ? "Free Product Barter" : barter ? `₹${price} + Barter` : `₹${price} Paid`,
+            budgetAmount: price,
+            barterOffer: barter,
+            approved: false,
+            approvalStatus: "pending",
+            ...(pendingAvatarData ? { avatarBase64: pendingAvatarData } : {}),
+            updatedAt: serverTimestamp()
+          };
+
+      if (exists) await updateDoc(ref, payload);
+      else await setDoc(ref, { userId: uid, ...payload, createdAt: serverTimestamp() });
+
+      const cRef = doc(fb.db, "private_contacts", uid);
+      if ((await getDoc(cRef)).exists()) {
+        await updateDoc(cRef, { phone: phone.slice(0, 24), socialUrl: url.slice(0, 250), updatedAt: serverTimestamp() });
+      } else {
+        await setDoc(cRef, {
+          userId: uid,
+          phone: phone.slice(0, 24),
+          socialUrl: url.slice(0, 250),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      }
+
+      if (!isAdminUser()) {
+        await updateDoc(doc(fb.db, "users", uid), {
+          displayName: name.slice(0, 80),
+          selectedCity: city.slice(0, 60),
+          updatedAt: serverTimestamp()
+        });
+      }
+
+      pendingAvatarData = "";
+      state.showOnboardingPrompt = false;
+      showToast("Submitted for Admin Green Tick verification!");
+      render();
+    } catch (err) {
+      showToast(err?.message || "Could not save profile.");
+    }
   });
 
-  document.getElementById("signout-btn")?.addEventListener("click", () => fb.authMod.signOut(fb.auth));
+  document.getElementById("signout-btn")?.addEventListener("click", async () => {
+    try {
+      clearAllListeners();
+      if (fb) await fb.authMod.signOut(fb.auth);
+    } catch (err) {
+      showToast(err?.message || "Sign out failed.");
+    }
+  });
 
-  // Admin listeners (strictly gated)
+  // --- STRICT ADMIN-ONLY LISTENERS ---
   if (!isAdminUser()) return;
+
   document.querySelectorAll("[data-adm-tab]").forEach((b) => {
-    b.addEventListener("click", () => { state.adminTab = Number(b.getAttribute("data-adm-tab")); render(); });
+    b.addEventListener("click", () => {
+      state.adminTab = Number(b.getAttribute("data-adm-tab") || 0);
+      render();
+    });
   });
+
   document.querySelectorAll("[data-adm-cr]").forEach((b) => {
     b.addEventListener("click", async () => {
-      const ok = b.getAttribute("data-ok") === "1";
-      await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "creator_profiles", b.getAttribute("data-adm-cr")), {
-        approved: ok, approvalStatus: ok ? "approved" : "rejected", updatedAt: fb.fsMod.serverTimestamp()
-      });
-      showToast(ok ? "Creator approved with Green Tick!" : "Rejected.");
+      try {
+        const ok = b.getAttribute("data-ok") === "1";
+        const uid = b.getAttribute("data-uid");
+        const city = b.getAttribute("data-city") || ALL_CITIES;
+        await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "creator_profiles", b.getAttribute("data-adm-cr")), {
+          approved: ok,
+          approvalStatus: ok ? "approved" : "rejected",
+          updatedAt: fb.fsMod.serverTimestamp()
+        });
+        if (uid) {
+          await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "users", uid), {
+            approved: ok,
+            updatedAt: fb.fsMod.serverTimestamp()
+          }).catch(() => {});
+          if (ok) {
+            await fb.fsMod.addDoc(fb.fsMod.collection(fb.db, "notifications"), {
+              title: "Green Tick Approved ✓",
+              body: "Your Creator profile is now live and visible to verified shops!",
+              targetCity: city,
+              targetRole: "creator",
+              recipientUid: uid,
+              fcmTopic: cityTopic(city),
+              createdBy: state.authUser.uid,
+              createdAt: fb.fsMod.serverTimestamp()
+            });
+          }
+        }
+        showToast(ok ? "Creator approved with Green Tick!" : "Rejected.");
+      } catch (err) {
+        showToast(err?.message || "Action failed.");
+      }
     });
   });
+
   document.querySelectorAll("[data-adm-sh]").forEach((b) => {
     b.addEventListener("click", async () => {
-      const ok = b.getAttribute("data-ok") === "1";
-      await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "shop_profiles", b.getAttribute("data-adm-sh")), {
-        approved: ok, approvalStatus: ok ? "approved" : "rejected", updatedAt: fb.fsMod.serverTimestamp()
-      });
-      showToast(ok ? "Shop approved with Green Tick!" : "Rejected.");
+      try {
+        const ok = b.getAttribute("data-ok") === "1";
+        const uid = b.getAttribute("data-uid");
+        const city = b.getAttribute("data-city") || ALL_CITIES;
+        await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "shop_profiles", b.getAttribute("data-adm-sh")), {
+          approved: ok,
+          approvalStatus: ok ? "approved" : "rejected",
+          updatedAt: fb.fsMod.serverTimestamp()
+        });
+        if (uid) {
+          await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "users", uid), {
+            approved: ok,
+            updatedAt: fb.fsMod.serverTimestamp()
+          }).catch(() => {});
+          if (ok) {
+            await fb.fsMod.addDoc(fb.fsMod.collection(fb.db, "notifications"), {
+              title: "Green Tick Approved ✓",
+              body: "Your Shop campaign is now live and visible to verified creators!",
+              targetCity: city,
+              targetRole: "shop",
+              recipientUid: uid,
+              fcmTopic: cityTopic(city),
+              createdBy: state.authUser.uid,
+              createdAt: fb.fsMod.serverTimestamp()
+            });
+          }
+        }
+        showToast(ok ? "Shop approved with Green Tick!" : "Rejected.");
+      } catch (err) {
+        showToast(err?.message || "Action failed.");
+      }
     });
   });
+
   document.getElementById("add-city-btn")?.addEventListener("click", async () => {
-    const name = document.getElementById("new-city-input").value.trim();
-    if (!name) return;
-    await fb.fsMod.setDoc(fb.fsMod.doc(fb.db, "cities", slugId(name)), {
-      name, active: true, order: state.cities.length + 1,
-      createdAt: fb.fsMod.serverTimestamp(), updatedAt: fb.fsMod.serverTimestamp()
-    });
-    showToast(`Added ${name}`);
-  });
-  document.querySelectorAll("[data-toggle-city]").forEach((b) => {
-    b.addEventListener("click", async () => {
-      const ci = state.cities.find((x) => x.id === b.getAttribute("data-toggle-city"));
-      if (!ci) return;
-      await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "cities", ci.id), { active: !ci.active, updatedAt: fb.fsMod.serverTimestamp() });
-    });
-  });
-  document.querySelectorAll("[data-del-city]").forEach((b) => {
-    b.addEventListener("click", async () => fb.fsMod.deleteDoc(fb.fsMod.doc(fb.db, "cities", b.getAttribute("data-del-city"))));
-  });
-  document.getElementById("add-cat-btn")?.addEventListener("click", async () => {
-    const name = document.getElementById("new-cat-input").value.trim();
-    if (!name) return;
-    await fb.fsMod.setDoc(fb.fsMod.doc(fb.db, "categories", slugId(name)), {
-      name, active: true, order: state.categories.length + 1,
-      createdAt: fb.fsMod.serverTimestamp(), updatedAt: fb.fsMod.serverTimestamp()
-    });
-  });
-  document.querySelectorAll("[data-del-cat]").forEach((b) => {
-    b.addEventListener("click", async () => fb.fsMod.deleteDoc(fb.fsMod.doc(fb.db, "categories", b.getAttribute("data-del-cat"))));
-  });
-  document.querySelectorAll("[data-adm-unlock]").forEach((b) => {
-    b.addEventListener("click", async () => {
-      const unlock = b.getAttribute("data-val") === "1";
-      const chatId = b.getAttribute("data-adm-unlock");
-      const reqId = b.getAttribute("data-req");
-      const chat = state.chats.find((c) => c.id === chatId);
-      const crP = chat ? state.adminPrivateContacts[chat.creatorUserId] : null;
-      const shP = chat ? state.adminPrivateContacts[chat.shopUserId] : null;
-      await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "chats", chatId), {
-        unlocked: unlock,
-        unlockStatus: unlock ? "unlocked" : "locked",
-        unlockedCreatorContact: unlock && crP ? `${chat.creatorName} · ${crP.phone} · ${crP.socialUrl}` : "",
-        unlockedShopContact: unlock && shP ? `${chat.shopName} · ${shP.phone} · ${shP.socialUrl}` : "",
-        lastMessage: unlock ? "Direct chat unlocked by Admin!" : "Direct chat locked by Admin.",
+    try {
+      const name = String(document.getElementById("new-city-input")?.value || "").trim();
+      if (!name) return;
+      await fb.fsMod.setDoc(fb.fsMod.doc(fb.db, "cities", slugId(name)), {
+        name: name.slice(0, 60),
+        active: true,
+        order: state.cities.length + 1,
+        createdAt: fb.fsMod.serverTimestamp(),
         updatedAt: fb.fsMod.serverTimestamp()
       });
-      await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "unlockRequests", reqId), {
-        status: unlock ? "approved" : "rejected", updatedAt: fb.fsMod.serverTimestamp()
+      showToast(`Added ${name}`);
+    } catch (err) {
+      showToast(err?.message || "Could not add city.");
+    }
+  });
+
+  document.querySelectorAll("[data-toggle-city]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      try {
+        const ci = state.cities.find((x) => x.id === b.getAttribute("data-toggle-city"));
+        if (!ci) return;
+        await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "cities", ci.id), {
+          active: !ci.active,
+          updatedAt: fb.fsMod.serverTimestamp()
+        });
+      } catch (err) {
+        showToast(err?.message || "Could not update city.");
+      }
+    });
+  });
+
+  document.querySelectorAll("[data-del-city]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      try {
+        await fb.fsMod.deleteDoc(fb.fsMod.doc(fb.db, "cities", b.getAttribute("data-del-city")));
+      } catch (err) {
+        showToast(err?.message || "Could not delete city.");
+      }
+    });
+  });
+
+  document.getElementById("add-cat-btn")?.addEventListener("click", async () => {
+    try {
+      const name = String(document.getElementById("new-cat-input")?.value || "").trim();
+      if (!name) return;
+      await fb.fsMod.setDoc(fb.fsMod.doc(fb.db, "categories", slugId(name)), {
+        name: name.slice(0, 60),
+        active: true,
+        order: state.categories.length + 1,
+        createdAt: fb.fsMod.serverTimestamp(),
+        updatedAt: fb.fsMod.serverTimestamp()
       });
-      showToast(unlock ? "Approved & unlocked direct chat!" : "Kept locked.");
+      showToast(`Added ${name}`);
+    } catch (err) {
+      showToast(err?.message || "Could not add category.");
+    }
+  });
+
+  document.querySelectorAll("[data-del-cat]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      try {
+        await fb.fsMod.deleteDoc(fb.fsMod.doc(fb.db, "categories", b.getAttribute("data-del-cat")));
+      } catch (err) {
+        showToast(err?.message || "Could not delete category.");
+      }
     });
   });
+
+  document.querySelectorAll("[data-adm-unlock]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      try {
+        const unlock = b.getAttribute("data-val") === "1";
+        const chatId = b.getAttribute("data-adm-unlock");
+        const reqId = b.getAttribute("data-req");
+        const reqUid = b.getAttribute("data-requid");
+        const city = b.getAttribute("data-city") || ALL_CITIES;
+        const chat = state.chats.find((c) => c.id === chatId);
+        const crP = chat ? state.adminPrivateContacts[chat.creatorUserId] : null;
+        const shP = chat ? state.adminPrivateContacts[chat.shopUserId] : null;
+
+        await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "chats", chatId), {
+          unlocked: unlock,
+          unlockStatus: unlock ? "unlocked" : "locked",
+          unlockedCreatorContact: unlock && crP ? `${chat.creatorName} · ${crP.phone} · ${crP.socialUrl}` : "",
+          unlockedShopContact: unlock && shP ? `${chat.shopName} · ${shP.phone} · ${shP.socialUrl}` : "",
+          lastMessage: unlock ? "Direct chat unlocked by Admin!" : "Direct chat kept locked by Admin.",
+          updatedAt: fb.fsMod.serverTimestamp()
+        });
+        await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "unlockRequests", reqId), {
+          status: unlock ? "approved" : "rejected",
+          updatedAt: fb.fsMod.serverTimestamp()
+        });
+        if (unlock && reqUid) {
+          await fb.fsMod.addDoc(fb.fsMod.collection(fb.db, "notifications"), {
+            title: "Direct Chat Unlocked 🔓",
+            body: `Your payment was verified! Direct contact is now unlocked for ${chat?.dealTitle || "your deal"}.`,
+            targetCity: city,
+            targetRole: "all",
+            recipientUid: reqUid,
+            fcmTopic: cityTopic(city),
+            createdBy: state.authUser.uid,
+            createdAt: fb.fsMod.serverTimestamp()
+          });
+        }
+        showToast(unlock ? "Approved & unlocked direct chat!" : "Kept locked.");
+      } catch (err) {
+        showToast(err?.message || "Could not update unlock request.");
+      }
+    });
+  });
+
   document.getElementById("bc-send-btn")?.addEventListener("click", async () => {
-    const title = document.getElementById("bc-title").value.trim();
-    const body = document.getElementById("bc-body").value.trim();
-    const targetCity = document.getElementById("bc-city").value;
-    if (!title || !body) return;
-    await fb.fsMod.addDoc(fb.fsMod.collection(fb.db, "notifications"), {
-      title, body, targetCity, targetRole: "all", fcmTopic: cityTopic(targetCity),
-      createdBy: state.authUser.uid, createdAt: fb.fsMod.serverTimestamp()
-    });
-    showToast("Broadcast sent!");
+    try {
+      const title = String(document.getElementById("bc-title")?.value || "").trim();
+      const body = String(document.getElementById("bc-body")?.value || "").trim();
+      const targetCity = String(document.getElementById("bc-city")?.value || ALL_CITIES);
+      if (!title || !body) return showToast("Enter a title and message.");
+      await fb.fsMod.addDoc(fb.fsMod.collection(fb.db, "notifications"), {
+        title: title.slice(0, 100),
+        body: body.slice(0, 400),
+        targetCity,
+        targetRole: "all",
+        fcmTopic: cityTopic(targetCity),
+        createdBy: state.authUser.uid,
+        createdAt: fb.fsMod.serverTimestamp()
+      });
+      showToast("Broadcast sent live!");
+    } catch (err) {
+      showToast(err?.message || "Could not send broadcast.");
+    }
   });
+
   document.getElementById("set-qr-file")?.addEventListener("change", async (e) => {
-    const f = e.target.files?.[0];
+    const f = e.target?.files?.[0];
     if (!f) return;
-    const { dataUrl, kb } = await compressImageFile(f);
-    pendingQrData = dataUrl;
-    showToast(`QR compressed to ${kb} KB`);
+    try {
+      const { dataUrl, kb } = await compressImageFile(f);
+      pendingQrData = dataUrl;
+      const preview = document.getElementById("admin-qr-preview");
+      if (preview) preview.setAttribute("src", dataUrl);
+      showToast(`QR compressed to ${kb} KB`);
+    } catch (err) {
+      showToast(err?.message || "Could not compress QR image.");
+    }
   });
+
   document.getElementById("save-settings-btn")?.addEventListener("click", async () => {
-    const payload = {
-      unlockFee: Math.max(0, Number(document.getElementById("set-fee").value) || 49),
-      upiId: document.getElementById("set-upi").value.trim() || DEFAULT_SETTINGS.upiId,
-      adminDisplayName: document.getElementById("set-name").value.trim() || DEFAULT_SETTINGS.adminDisplayName,
-      refundPolicyText: document.getElementById("set-policy").value.trim() || DEFAULT_SETTINGS.refundPolicyText,
-      qrCodeBase64: pendingQrData !== null ? pendingQrData : (state.settings.qrCodeBase64 || ""),
-      fcmEnabled: true,
-      updatedAt: fb.fsMod.serverTimestamp()
-    };
-    await fb.fsMod.setDoc(fb.fsMod.doc(fb.db, "settings", "app"), payload);
-    pendingQrData = null;
-    showToast("settings/app saved live!");
+    try {
+      const payload = {
+        unlockFee: Math.max(0, Math.round(Number(document.getElementById("set-fee")?.value) || 49)),
+        upiId: String(document.getElementById("set-upi")?.value || "").trim() || DEFAULT_SETTINGS.upiId,
+        adminDisplayName: String(document.getElementById("set-name")?.value || "").trim() || DEFAULT_SETTINGS.adminDisplayName,
+        refundPolicyText: String(document.getElementById("set-policy")?.value || "").trim() || DEFAULT_SETTINGS.refundPolicyText,
+        qrImageUrl: String(document.getElementById("set-qr-url")?.value || "").trim() || DEFAULT_QR_PATH,
+        qrCodeBase64: pendingQrData !== null ? pendingQrData : (state.settings?.qrCodeBase64 || ""),
+        fcmEnabled: true,
+        updatedAt: fb.fsMod.serverTimestamp()
+      };
+      await fb.fsMod.setDoc(fb.fsMod.doc(fb.db, "settings", "app"), payload);
+      pendingQrData = null;
+      showToast("App Settings saved live to settings/app!");
+    } catch (err) {
+      showToast(err?.message || "Could not save settings.");
+    }
   });
 }
 
-render();
-initFirebase();
+// Safe startup
+try {
+  render();
+  initFirebase();
+} catch (err) {
+  console.error("[CityCollab] Fatal boot error:", err);
+  state.authChecking = false;
+  state.fatalError = err?.message || "Startup error.";
+  render();
+}

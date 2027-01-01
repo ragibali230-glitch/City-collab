@@ -1,13 +1,13 @@
 {
-  "name": "CityCollab",
+  "name": "CityCollab — Verified Local Collabs",
   "short_name": "CityCollab",
-  "description": "Local micro-creator and business collaboration hub with Admin Approved Green Tick, dynamic city filters, Admin-First deal chats, and UPI/UTR unlock workflow.",
+  "description": "100% live local micro-creator and business collaboration hub with Admin Approved Green Tick, dynamic city filters, Admin-First Escrow chat, and ₹49 UPI deep-link verification.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "theme_color": "#0F172A",
-  "background_color": "#F8FAFC",
+  "background_color": "#ffffff",
+  "theme_color": "#10B981",
   "icons": [
     {
       "src": "./assets/icon-192.png",

@@ -3,10 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0F172A" />
-  <meta name="description" content="CityCollab — Verified local micro-creator and business collaboration hub with Admin Approved Green Tick, dynamic cities, UPI deep links, and Admin-First Escrow." />
+  <meta name="theme-color" content="#10B981" />
+  <meta name="description" content="CityCollab — Verified local micro-creator and business collaboration hub with Admin Approved Green Tick, dynamic cities, free ₹49 UPI deep links, and Admin-First Escrow." />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="CityCollab" />
   <title>CityCollab — Verified Local Collabs</title>
   <link rel="manifest" href="./manifest.json" />
@@ -18,19 +19,72 @@
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <div id="app" class="app-shell"></div>
+  <div id="app" class="app-shell">
+    <!-- Immediate static loader prevents any blank white flash before ES modules boot -->
+    <div class="state-screen" id="boot-loader">
+      <div class="spinner-emerald" role="status" aria-label="Loading CityCollab"></div>
+      <div class="state-title">CityCollab</div>
+      <div class="state-sub">Checking your session…</div>
+    </div>
+  </div>
   <div id="modal-root"></div>
   <div id="toast-root" aria-live="polite"></div>
 
-  <script type="module" src="./app.js"></script>
   <script>
+    // Capture beforeinstallprompt early so app.js can show the Install App button reliably
+    window.__ccDeferredInstallPrompt = null;
+    window.addEventListener("beforeinstallprompt", function (event) {
+      event.preventDefault();
+      window.__ccDeferredInstallPrompt = event;
+      window.dispatchEvent(new CustomEvent("cc-install-ready"));
+    });
+    window.addEventListener("appinstalled", function () {
+      window.__ccDeferredInstallPrompt = null;
+      window.dispatchEvent(new CustomEvent("cc-install-done"));
+    });
+
+    // Global fatal boot guard: never leave the user staring at a blank white page
+    window.__ccAppMounted = false;
+    function showFatalFallback(message) {
+      if (window.__ccAppMounted) return;
+      var root = document.getElementById("app");
+      if (!root) return;
+      root.innerHTML =
+        '<div class="state-screen">' +
+          '<div class="error-card">' +
+            '<div class="error-icon">!</div>' +
+            '<h2 class="state-title">Unable to load CityCollab</h2>' +
+            '<p class="state-sub">' + String(message || "Something went wrong while starting the app. Please check your connection and try again.").replace(/</g, "&lt;") + '</p>' +
+            '<button class="btn btn-primary" type="button" onclick="window.location.reload()">Retry</button>' +
+          '</div>' +
+        '</div>';
+    }
+    window.addEventListener("error", function (event) {
+      if (!window.__ccAppMounted) {
+        showFatalFallback(event && event.message ? event.message : "Script loading error.");
+      }
+    });
+    window.addEventListener("unhandledrejection", function (event) {
+      if (!window.__ccAppMounted) {
+        var reason = event && event.reason;
+        showFatalFallback(reason && reason.message ? reason.message : "Unexpected startup error.");
+      }
+    });
+
+    // Register Service Worker safely with strictly relative ./sw.js
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", function () {
-        navigator.serviceWorker.register("./sw.js").catch(function (err) {
-          console.warn("SW registration skipped:", err);
-        });
+        try {
+          navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(function (err) {
+            console.warn("Service worker registration skipped:", err);
+          });
+        } catch (err) {
+          console.warn("Service worker error:", err);
+        }
       });
     }
   </script>
+
+  <script type="module" src="./app.js"></script>
 </body>
 </html>

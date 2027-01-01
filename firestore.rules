@@ -45,6 +45,7 @@ service cloud.firestore {
              data.role in ['creator', 'shop', 'admin'] &&
              data.selectedCity is string && data.selectedCity.size() >= 1 && data.selectedCity.size() <= 60 &&
              data.fcmTokenReady is bool &&
+             (!('approved' in data) || data.approved is bool) &&
              isPastOrNow(data.createdAt) &&
              isPastOrNow(data.updatedAt);
     }
@@ -90,6 +91,7 @@ service cloud.firestore {
              data.barterOffer is bool &&
              data.approved is bool &&
              data.approvalStatus in ['pending', 'approved', 'rejected'] &&
+             (!('address' in data) || (data.address is string && data.address.size() <= 200)) &&
              (!('avatarBase64' in data) || (data.avatarBase64 is string && data.avatarBase64.size() <= 200000)) &&
              (!('coverKey' in data) || (data.coverKey is string && data.coverKey.size() <= 40)) &&
              isPastOrNow(data.createdAt) &&
@@ -163,9 +165,10 @@ service cloud.firestore {
       return data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
              data.body is string && data.body.size() >= 1 && data.body.size() <= 400 &&
              data.targetCity is string && data.targetCity.size() >= 1 && data.targetCity.size() <= 60 &&
-             data.targetRole in ['all', 'creator', 'shop'] &&
+             data.targetRole in ['all', 'creator', 'shop', 'admin'] &&
              data.fcmTopic is string && data.fcmTopic.size() >= 1 && data.fcmTopic.size() <= 80 &&
              data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             (!('recipientUid' in data) || (data.recipientUid is string && data.recipientUid.size() <= 128)) &&
              isPastOrNow(data.createdAt);
     }
 
@@ -175,6 +178,7 @@ service cloud.firestore {
              data.adminDisplayName is string && data.adminDisplayName.size() >= 1 && data.adminDisplayName.size() <= 80 &&
              data.refundPolicyText is string && data.refundPolicyText.size() >= 1 && data.refundPolicyText.size() <= 400 &&
              (!('qrCodeBase64' in data) || (data.qrCodeBase64 is string && data.qrCodeBase64.size() <= 220000)) &&
+             (!('qrImageUrl' in data) || (data.qrImageUrl is string && data.qrImageUrl.size() <= 500)) &&
              data.fcmEnabled is bool &&
              isPastOrNow(data.updatedAt);
     }
@@ -189,12 +193,13 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
-      // Normal users can only create with 'creator' or 'shop' — NEVER 'admin'
+      // Normal users can only create with 'creator' or 'shop' — NEVER 'admin' or pre-approved
       allow create: if isValidId(userId) && isOwner(userId) &&
                        incoming().userId == request.auth.uid &&
                        incoming().role in ['creator', 'shop'] &&
+                       (!('approved' in incoming()) || incoming().approved == false) &&
                        incoming().keys().hasAll(['userId', 'displayName', 'role', 'selectedCity', 'fcmTokenReady', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'role', 'selectedCity', 'fcmTokenReady', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'role', 'selectedCity', 'fcmTokenReady', 'approved', 'createdAt', 'updatedAt']) &&
                        isValidUserAccount(incoming());
       allow update: if isValidId(userId) && isSignedIn() && isValidUserAccount(incoming()) && (
                        isAdmin() ||
@@ -272,7 +277,7 @@ service cloud.firestore {
                        incoming().approved == false &&
                        incoming().approvalStatus == 'pending' &&
                        incoming().keys().hasAll(['userId', 'shopName', 'city', 'category', 'campaignTitle', 'campaignOffer', 'budgetLabel', 'budgetAmount', 'barterOffer', 'approved', 'approvalStatus', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'shopName', 'city', 'category', 'campaignTitle', 'campaignOffer', 'budgetLabel', 'budgetAmount', 'barterOffer', 'approved', 'approvalStatus', 'avatarBase64', 'coverKey', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'shopName', 'city', 'category', 'address', 'campaignTitle', 'campaignOffer', 'budgetLabel', 'budgetAmount', 'barterOffer', 'approved', 'approvalStatus', 'avatarBase64', 'coverKey', 'createdAt', 'updatedAt']) &&
                        isValidShopProfile(incoming());
       allow update: if isValidId(profileId) && isSignedIn() && isValidShopProfile(incoming()) && (
                        (isAdmin() &&
@@ -283,7 +288,7 @@ service cloud.firestore {
                         incoming().createdAt == existing().createdAt &&
                         incoming().approved == false &&
                         incoming().approvalStatus == 'pending' &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'city', 'category', 'campaignTitle', 'campaignOffer', 'budgetLabel', 'budgetAmount', 'barterOffer', 'approved', 'approvalStatus', 'avatarBase64', 'coverKey', 'updatedAt']))
+                        incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'city', 'category', 'address', 'campaignTitle', 'campaignOffer', 'budgetLabel', 'budgetAmount', 'barterOffer', 'approved', 'approvalStatus', 'avatarBase64', 'coverKey', 'updatedAt']))
                     );
       allow delete: if isValidId(profileId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
     }
@@ -382,7 +387,7 @@ service cloud.firestore {
       allow create: if isAdmin() && isValidId(notificationId) &&
                        incoming().createdBy == request.auth.uid &&
                        incoming().keys().hasAll(['title', 'body', 'targetCity', 'targetRole', 'fcmTopic', 'createdBy', 'createdAt']) &&
-                       incoming().keys().hasOnly(['title', 'body', 'targetCity', 'targetRole', 'fcmTopic', 'createdBy', 'createdAt']) &&
+                       incoming().keys().hasOnly(['title', 'body', 'targetCity', 'targetRole', 'fcmTopic', 'recipientUid', 'createdBy', 'createdAt']) &&
                        isValidNotification(incoming());
       allow update: if false;
       allow delete: if isAdmin() && isValidId(notificationId);
@@ -393,11 +398,11 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isAdmin() && isValidId(settingId) &&
                        incoming().keys().hasAll(['unlockFee', 'upiId', 'adminDisplayName', 'refundPolicyText', 'fcmEnabled', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['unlockFee', 'upiId', 'adminDisplayName', 'refundPolicyText', 'qrCodeBase64', 'fcmEnabled', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['unlockFee', 'upiId', 'adminDisplayName', 'refundPolicyText', 'qrCodeBase64', 'qrImageUrl', 'fcmEnabled', 'updatedAt']) &&
                        isValidAppSettings(incoming());
       allow update: if isAdmin() && isValidId(settingId) &&
                        isValidAppSettings(incoming()) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['unlockFee', 'upiId', 'adminDisplayName', 'refundPolicyText', 'qrCodeBase64', 'fcmEnabled', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['unlockFee', 'upiId', 'adminDisplayName', 'refundPolicyText', 'qrCodeBase64', 'qrImageUrl', 'fcmEnabled', 'updatedAt']);
       allow delete: if false;
     }
   }
