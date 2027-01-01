@@ -1,4 +1,4 @@
-const CACHE_NAME = "citycollab-pwa-v4";
+const CACHE_NAME = "citycollab-pwa-v5";
 
 const STATIC_SHELL = [
   "./",
@@ -6,6 +6,7 @@ const STATIC_SHELL = [
   "./styles.css",
   "./app.js",
   "./manifest.json",
+  "./assets/hero-collab.jpg",
   "./assets/icon-192.png",
   "./assets/icon-512.png",
   "./assets/default-qr.png"

@@ -150,70 +150,105 @@ button:disabled {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 24px 18px 32px;
+  padding: 20px 16px 28px;
   background:
     radial-gradient(circle at top right, rgba(16, 185, 129, 0.14), transparent 52%),
-    radial-gradient(circle at bottom left, rgba(15, 23, 42, 0.08), transparent 48%),
+    radial-gradient(circle at bottom left, rgba(15, 23, 42, 0.06), transparent 48%),
     var(--white);
 }
 
 .login-card {
   width: 100%;
-  max-width: 400px;
+  max-width: 410px;
   background: var(--white);
   border: 1px solid var(--slate-200);
   border-radius: var(--radius-xl);
-  padding: 28px 22px 24px;
+  padding: 16px 18px 22px;
   box-shadow: var(--shadow-md);
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 14px;
+  gap: 12px;
+}
+
+.login-hero-banner {
+  width: 100%;
+  border-radius: 18px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #ECFDF5 0%, #F8FAFC 100%);
+  border: 1px solid var(--emerald-container);
+}
+
+.login-hero-banner img {
+  width: 100%;
+  aspect-ratio: 16 / 9.2;
+  object-fit: cover;
+  display: block;
+}
+
+.login-brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 2px;
+}
+
+.login-brand-text {
+  text-align: left;
 }
 
 .login-logo-wrap .brand-logo-svg {
-  width: 60px;
-  height: 60px;
-  border-radius: 16px;
-  box-shadow: 0 8px 20px rgba(16, 185, 129, 0.25);
+  width: 48px;
+  height: 48px;
+  border-radius: 13px;
+  box-shadow: 0 6px 16px rgba(16, 185, 129, 0.24);
 }
 
 .login-brand-name {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 28px;
+  font-size: 25px;
   font-weight: 700;
+  line-height: 1.1;
   color: var(--slate-900);
   letter-spacing: -0.02em;
 }
 
 .login-tagline {
-  margin: -10px 0 0;
-  font-size: 13px;
+  margin: 2px 0 0;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--emerald-deep);
 }
 
 .login-desc {
-  margin: 0;
+  margin: 0 0 2px;
   font-size: 13px;
   color: var(--slate-600);
-  line-height: 1.5;
+  line-height: 1.48;
+  max-width: 330px;
 }
 
 .google-role-btn {
   width: 100%;
-  min-height: 54px;
+  min-height: 52px;
   border-radius: 14px;
-  padding: 10px 14px;
+  padding: 10px 12px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 9px;
   font-weight: 700;
-  font-size: 14px;
+  font-size: 13.5px;
   transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.google-btn-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .google-role-btn:active {
@@ -241,9 +276,9 @@ button:disabled {
 }
 
 .google-g-chip {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
   background: var(--white);
   display: grid;
   place-items: center;
@@ -252,24 +287,25 @@ button:disabled {
 
 .login-trust-row {
   width: 100%;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 2px;
 }
 
 .login-trust-pill {
   background: var(--slate-50);
   border: 1px solid var(--slate-200);
-  border-radius: 12px;
-  padding: 8px 10px;
-  font-size: 11.5px;
+  border-radius: 999px;
+  padding: 6px 10px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--slate-700);
-  display: flex;
+  white-space: nowrap;
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .install-pill-btn {

@@ -1203,40 +1203,40 @@ function renderErrorScreen() {
 }
 
 function renderLoginScreen() {
-  const configured = state.firebaseConfigured;
   const busy = Boolean(state.signingInRole);
   return `
     <div class="login-screen">
       <div class="login-card">
-        <div class="login-logo-wrap">${LOGO_SVG}</div>
-        <h1 class="login-brand-name">CityCollab</h1>
-        <p class="login-tagline">Verified Local Collabs</p>
-        <p class="login-desc">Connect Admin-approved local micro-creators with trusted city shops. 100% live Firestore &amp; zero spam calls.</p>
+        <div class="login-hero-banner">
+          <img src="./assets/hero-collab.jpg" alt="Local creator and shopkeeper shaking hands"/>
+        </div>
+        <div class="login-brand-row">
+          <div class="login-logo-wrap">${LOGO_SVG}</div>
+          <div class="login-brand-text">
+            <h1 class="login-brand-name">CityCollab</h1>
+            <p class="login-tagline">Verified Local Collabs</p>
+          </div>
+        </div>
+        <p class="login-desc">Connect trusted local creators with nearby shops and grow your city business together.</p>
 
-        ${!configured ? `
-          <div class="setup-banner">
-            <strong>Live Firebase Config Needed:</strong> Add your Web App <code>apiKey</code> and <code>appId</code> inside <code>FIREBASE_CONFIG</code> in <code>./app.js</code> to activate Google Sign-In &amp; live Firestore. Zero demo/mock data is included.
-          </div>` : ""}
-
-        <button class="google-role-btn creator" id="login-creator-btn" type="button" ${!configured || busy ? "disabled" : ""}>
+        <button class="google-role-btn creator" id="login-creator-btn" type="button" ${busy ? "disabled" : ""}>
           <span class="google-g-chip">${GOOGLE_G_SVG}</span>
-          <span>${state.signingInRole === "creator" ? "Signing in…" : "Creator — Continue with Google"}</span>
+          <span class="google-btn-label">${state.signingInRole === "creator" ? "Signing in…" : "Creator — Continue with Google"}</span>
         </button>
 
-        <button class="google-role-btn shop" id="login-shop-btn" type="button" ${!configured || busy ? "disabled" : ""}>
+        <button class="google-role-btn shop" id="login-shop-btn" type="button" ${busy ? "disabled" : ""}>
           <span class="google-g-chip">${GOOGLE_G_SVG}</span>
-          <span>${state.signingInRole === "shop" ? "Signing in…" : "Shop / Business — Continue with Google"}</span>
+          <span class="google-btn-label">${state.signingInRole === "shop" ? "Signing in…" : "Shop / Business — Continue with Google"}</span>
         </button>
 
         <div class="login-trust-row">
-          <div class="login-trust-pill">✓ Green Tick Verified</div>
-          <div class="login-trust-pill">🔒 Contact Protected</div>
-          <div class="login-trust-pill">₹${esc(state.settings.unlockFee)} UPI Deep Link</div>
-          <div class="login-trust-pill">📍 Live City Filter</div>
+          <span class="login-trust-pill">✓ Verified Creators</span>
+          <span class="login-trust-pill">🔒 Private Contact</span>
+          <span class="login-trust-pill">⚡ Fast Local Collabs</span>
         </div>
 
         ${state.installAvailable ? `
-          <button class="install-pill-btn" id="install-app-btn" type="button" style="margin-top:4px;">⬇ Install App</button>` : ""}
+          <button class="install-pill-btn" id="install-app-btn" type="button">⬇ Install App</button>` : ""}
       </div>
     </div>`;
 }
