@@ -14,12 +14,12 @@
  */
 
 const FIREBASE_CONFIG = {
-  apiKey: "",
-  authDomain: "",
+  apiKey: "AIzaSyDqccdts9XODd2nvdZff7s1HqkKk0aHApM",
+  authDomain: "gen-lang-client-0556326007.firebaseapp.com",
   projectId: "gen-lang-client-0556326007",
   storageBucket: "gen-lang-client-0556326007.firebasestorage.app",
   messagingSenderId: "859551251427",
-  appId: ""
+  appId: "1:859551251427:web:acae432fe2fce423f3bed6"
 };
 
 // Matches the provisioned Firestore named database for CityCollab.
