@@ -1,38 +1,116 @@
 /*
- * CityCollab — GitHub Pages & PWA Ready Application
- * =================================================
- * Dual-Mode Architecture:
- *  - Paste your Firebase Web SDK keys into FIREBASE_CONFIG below to connect
- *    directly to Firebase Authentication & Firestore (plus FCM hooks).
- *  - While keys are blank, CityCollab runs automatically in full Interactive
- *    Local Demo Mode persisted in localStorage so every screen, Green Tick,
- *    City Picker, Hire/₹99 flow, UTR unlock, Chat filter, and 5-tab Admin
- *    Dashboard works out of the box with zero setup.
+ * CityCollab — Production Live Firebase Firestore PWA (GitHub Pages Ready)
+ * ========================================================================
+ * - Zero mock/demo data. 100% live Firebase Authentication & Cloud Firestore.
+ * - Strict role separation: Creators see ONLY Shops; Shops see ONLY Creators.
+ * - Admin Panel is strictly hidden & inaccessible unless users/{uid}.role === "admin".
+ * - Manual UPI ₹49 Deep Links + Canvas-compressed (80-120KB) Screenshot / 12-digit UTR proof.
+ * - Returning from a UPI app NEVER auto-unlocks direct chat.
+ *
+ * Fill in your Firebase Web App config below from Firebase Console > Project Settings.
  */
 
 const FIREBASE_CONFIG = {
   apiKey: "",
   authDomain: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
+  projectId: "gen-lang-client-0556326007",
+  storageBucket: "gen-lang-client-0556326007.firebasestorage.app",
+  messagingSenderId: "859551251427",
   appId: ""
 };
 
-const ADMIN_EMAIL = "ragibali230@gmail.com";
-const DEMO_STORAGE_KEY = "citycollab_pwa_state_v2";
+// Matches the provisioned Firestore named database for CityCollab.
+const FIRESTORE_DATABASE_ID = "ai-studio-android-citycoll-8c8b16b5-b0fe-4ee0-9233-5aa22179343d";
+
+const DEFAULT_SETTINGS = {
+  upiId: "7361904475@ybl",
+  unlockFee: 49,
+  adminDisplayName: "CityCollab",
+  refundPolicyText: "₹49 Unlock · Refund Guarantee if creator cancels",
+  qrCodeBase64: "",
+  fcmEnabled: true
+};
+
 const ALL_CITIES = "All Cities";
 const ALL_CATEGORIES = "All";
 
-const COVER_MAP = {
-  clothing: "./assets/shop-clothing.jpg",
-  cafe: "./assets/shop-cafe.jpg",
-  studio: "./assets/creator-studio.jpg",
-  hero: "./assets/hero-collab.jpg"
+const LOGO_SVG = `
+<svg class="brand-logo-svg" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs>
+    <linearGradient id="cc-bg" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#064E3B"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+  </defs>
+  <rect width="48" height="48" rx="13" fill="url(#cc-bg)"/>
+  <path d="M12 26C17.5 14 30.5 14 36 26" stroke="#10B981" stroke-width="4" stroke-linecap="round"/>
+  <path d="M12 26C17.5 36.5 30.5 36.5 36 26" stroke="#6EE7B7" stroke-width="2.8" stroke-linecap="round"/>
+  <circle cx="12" cy="26" r="5" fill="#FFFFFF"/>
+  <circle cx="12" cy="26" r="2.7" fill="#10B981"/>
+  <circle cx="36" cy="26" r="5" fill="#FFFFFF"/>
+  <circle cx="36" cy="26" r="2.7" fill="#10B981"/>
+  <circle cx="24" cy="25.5" r="3" fill="#D1FAE5"/>
+</svg>`;
+
+const STOREFRONT_ICON_SVG = `
+<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d="M3 9l1.5-5h15L21 9"/>
+  <path d="M3 9a3 3 0 006 0 3 3 0 006 0 3 3 0 006 0"/>
+  <path d="M5 12v8h14v-8"/>
+  <path d="M10 20v-5h4v5"/>
+</svg>`;
+
+const VERIFIED_BADGE_HTML = (label = "Admin Approved") => `
+<span class="badge-admin-pill">
+  <svg width="12" height="12" viewBox="0 0 24 24" fill="#059669" aria-hidden="true">
+    <path d="M12 2l2.4 2.1 3.1-.3 1.2 2.9 2.9 1.2-.3 3.1L23.4 13 21.3 15.4l.3 3.1-2.9 1.2-1.2 2.9-3.1-.3L12 24.4l-2.4-2.1-3.1.3-1.2-2.9-2.9-1.2.3-3.1L.6 13l2.1-2.4-.3-3.1 2.9-1.2 1.2-2.9 3.1.3L12 2zm-1.1 13.7l5.6-5.6-1.4-1.4-4.2 4.2-2-2-1.4 1.4 3.4 3.4z"/>
+  </svg>
+  ${esc(label)}
+</span>`;
+
+const state = {
+  firebaseReady: false,
+  firebaseConfigured: hasFirebaseKeys(),
+  authUser: null,
+  account: null,
+  activeRole: "shop",
+  roleSelected: false,
+  selectedCity: "Bettiah",
+  selectedCategory: ALL_CATEGORIES,
+  searchQuery: "",
+  activeTab: "feed",
+  adminTab: 0,
+  openChatId: null,
+  cities: [],
+  categories: [],
+  creators: [],
+  shops: [],
+  myCreatorProfile: null,
+  myShopProfile: null,
+  myPrivateContact: null,
+  adminPrivateContacts: {},
+  chats: [],
+  activeMessages: [],
+  unlockRequests: [],
+  notifications: [],
+  settings: { ...DEFAULT_SETTINGS },
+  contactWarning: "",
+  loading: false
 };
+
+let fb = null;
+let unsubs = [];
+let roleUnsubs = [];
+let msgUnsub = null;
+let lastPrivilegeMode = null;
 
 function hasFirebaseKeys() {
   return Boolean(FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.projectId && FIREBASE_CONFIG.appId);
+}
+
+function isAdminUser() {
+  // Strictly hidden & inaccessible unless Firestore users/{uid}.role === "admin"
+  return Boolean(state.account && state.account.role === "admin");
 }
 
 function esc(value) {
@@ -63,52 +141,64 @@ function compactNum(n) {
 function maskHandle(raw) {
   const clean = String(raw || "")
     .trim()
-    .replace(/^https?:\/\/(www\.)?(instagram\.com|youtube\.com\/@?)\/?/i, "")
+    .replace(/^https?:\/\/(www\.)?(instagram\.com|youtube\.com)\/@?/i, "")
     .replace(/^@/, "")
     .split("?")[0]
     .replace(/\/+$/, "");
   if (!clean) return "@cr***tor";
   if (clean.length <= 3) return "@" + clean[0] + "***";
-  return "@" + clean.slice(0, 2) + "***" + clean.slice(-3);
+  return "@" + clean.slice(0, 2) + "***" + clean.slice(-Math.min(3, clean.length - 2));
 }
 
 function slugId(raw) {
-  return (
-    String(raw || "")
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]+/g, "_")
-      .replace(/^_+|_+$/g, "")
-      .slice(0, 48) || "id_" + Date.now()
-  );
+  return String(raw || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^_|_$/g, "")
+    .slice(0, 48) || "item_" + Date.now();
 }
 
 function cityTopic(city) {
-  return "city_" + slugId(city === ALL_CITIES ? "all" : city);
+  return "city_" + String(city || "all").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+}
+
+function trustCopy() {
+  const fee = Number(state.settings.unlockFee || DEFAULT_SETTINGS.unlockFee);
+  const policy = state.settings.refundPolicyText || DEFAULT_SETTINGS.refundPolicyText;
+  return policy.includes("₹") ? policy : `₹${fee} Unlock · ${policy}`;
+}
+
+function buildUpiUri(scheme, upiId, payeeName, amount, note = "CityCollabUnlock") {
+  const pa = encodeURIComponent(String(upiId || DEFAULT_SETTINGS.upiId).trim());
+  const pn = encodeURIComponent(String(payeeName || DEFAULT_SETTINGS.adminDisplayName).trim());
+  const am = Math.max(1, Number(amount) || DEFAULT_SETTINGS.unlockFee);
+  const tn = encodeURIComponent(note);
+  return `${scheme}?pa=${pa}&pn=${pn}&am=${am}&cu=INR&tn=${tn}`;
 }
 
 function inspectContactLeak(text) {
-  const phoneRegex = /(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d)|\b\d{10}\b/;
-  const handleRegex = /@[a-zA-Z0-9_.]{3,}/;
-  const linkRegex = /(?:instagram\.com|instagr\.am|youtu\.be|youtube\.com|wa\.me|t\.me)\/\S+/i;
-  if (phoneRegex.test(text)) return "10-digit phone/WhatsApp number detected";
-  if (handleRegex.test(text)) return "@username handle detected";
-  if (linkRegex.test(text)) return "Direct social profile link detected";
-  return null;
+  const t = String(text || "");
+  if (/(^|\s)@[a-zA-Z0-9._]{3,30}/.test(t)) return "Username (@handle) sharing is locked.";
+  if (/\b(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}\b/.test(t)) return "10-digit phone number sharing is locked.";
+  if (/(https?:\/\/|instagram\.com|youtube\.com|wa\.me|t\.me)/i.test(t)) return "External profile links are locked.";
+  return "";
 }
 
+/* On-device Canvas compression targeting 80-120 KB WebP/JPEG to protect Firebase free tier */
 function compressImageFile(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Could not read file"));
+    reader.onerror = () => reject(new Error("Could not read selected image."));
     reader.onload = () => {
       const img = new Image();
-      img.onerror = () => reject(new Error("Invalid image file"));
+      img.onerror = () => reject(new Error("Invalid image file."));
       img.onload = () => {
-        const maxDim = 640;
+        const maxDim = 680;
         let w = img.width;
         let h = img.height;
         if (Math.max(w, h) > maxDim) {
-          const ratio = maxDim / Math.max(w, h);
+          const ratio = Math.min(maxDim / w, maxDim / h);
           w = Math.max(1, Math.round(w * ratio));
           h = Math.max(1, Math.round(h * ratio));
         }
@@ -116,354 +206,38 @@ function compressImageFile(file) {
         canvas.width = w;
         canvas.height = h;
         const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, w, h);
         ctx.drawImage(img, 0, 0, w, h);
 
-        let quality = 0.78;
-        let dataUrl = canvas.toDataURL("image/webp", quality);
-        if (!dataUrl.startsWith("data:image/webp")) {
-          dataUrl = canvas.toDataURL("image/jpeg", quality);
+        const mime = "image/jpeg";
+        let q = 0.82;
+        let dataUrl = canvas.toDataURL(mime, q);
+        while (Math.round((dataUrl.length * 3) / 4) > 118 * 1024 && q > 0.30) {
+          q -= 0.1;
+          dataUrl = canvas.toDataURL(mime, q);
         }
-        while (dataUrl.length * 0.75 > 110 * 1024 && quality > 0.28) {
-          quality -= 0.1;
-          const mime = dataUrl.startsWith("data:image/webp") ? "image/webp" : "image/jpeg";
-          dataUrl = canvas.toDataURL(mime, quality);
-        }
-        const kb = Math.max(1, Math.round((dataUrl.length * 0.75) / 1024));
-        resolve({ dataUrl, kb });
+        const approxKb = Math.max(1, Math.round((dataUrl.length * 3) / 4 / 1024));
+        resolve({ dataUrl, kb: approxKb });
       };
-      img.src = reader.result;
+      img.src = String(reader.result);
     };
     reader.readAsDataURL(file);
   });
 }
 
-function createSeedState() {
-  return {
-    entered: false,
-    isAdmin: true,
-    role: "shop",
-    selectedCity: "Bettiah",
-    selectedCategory: ALL_CATEGORIES,
-    searchQuery: "",
-    activeTab: "feed",
-    adminTab: "approvals",
-    openChatId: null,
-    replyAsAdmin: false,
-    contactWarning: null,
-    settings: {
-      unlockFee: 99,
-      adminUpiId: "citycollab@upi",
-      adminDisplayName: "CityCollab Escrow",
-      refundPolicyText: "100% Verified · Full Refund Guarantee if creator cancels.",
-      fcmEnabled: true
-    },
-    cities: [
-      { id: "bettiah", name: "Bettiah", active: true, order: 1 },
-      { id: "motihari", name: "Motihari", active: true, order: 2 },
-      { id: "patna", name: "Patna", active: true, order: 3 }
-    ],
-    categories: [
-      { id: "clothing_fashion", name: "Clothing & Fashion", active: true },
-      { id: "food_cafe", name: "Food & Cafe", active: true },
-      { id: "mobile_tech", name: "Mobile & Tech", active: true },
-      { id: "salon_beauty", name: "Salon & Beauty", active: true },
-      { id: "education_coaching", name: "Education / Coaching", active: true },
-      { id: "vlog_lifestyle", name: "Vlog & Lifestyle", active: true }
-    ],
-    creators: [
-      {
-        id: "cr_aarav",
-        userId: "u_aarav",
-        displayName: "Aarav Verma",
-        handleMasked: "@aa***bth",
-        city: "Bettiah",
-        category: "Vlog & Lifestyle",
-        bio: "Bettiah street food, store openings & high-retention Hinglish reels.",
-        followersCount: 18400,
-        followersLabel: "18.4K",
-        avgViewsCount: 6200,
-        avgViewsLabel: "6.2K",
-        startingPrice: 500,
-        barterAccepted: true,
-        approved: true,
-        approvalStatus: "approved",
-        avatarData: null,
-        coverKey: "studio"
-      },
-      {
-        id: "cr_priya",
-        userId: "u_priya",
-        displayName: "Priya Raj",
-        handleMasked: "@pr***yle",
-        city: "Bettiah",
-        category: "Clothing & Fashion",
-        bio: "Ethnic wear & festive lookbooks for West Champaran youth audience.",
-        followersCount: 12500,
-        followersLabel: "12.5K",
-        avgViewsCount: 4800,
-        avgViewsLabel: "4.8K",
-        startingPrice: 700,
-        barterAccepted: true,
-        approved: true,
-        approvalStatus: "approved",
-        avatarData: null,
-        coverKey: "clothing"
-      },
-      {
-        id: "cr_rohit",
-        userId: "u_rohit",
-        displayName: "Rohit Tech Hindi",
-        handleMasked: "@ro***ech",
-        city: "Motihari",
-        category: "Mobile & Tech",
-        bio: "Smartphone unboxing, showroom walk-throughs & honest local reviews.",
-        followersCount: 24900,
-        followersLabel: "24.9K",
-        avgViewsCount: 9100,
-        avgViewsLabel: "9.1K",
-        startingPrice: 900,
-        barterAccepted: false,
-        approved: true,
-        approvalStatus: "approved",
-        avatarData: null,
-        coverKey: "studio"
-      },
-      {
-        id: "cr_ananya",
-        userId: "u_ananya",
-        displayName: "Ananya Bites",
-        handleMasked: "@an***tes",
-        city: "Patna",
-        category: "Food & Cafe",
-        bio: "Cafe hopping, new menu launches & weekend food trails across Patna.",
-        followersCount: 34200,
-        followersLabel: "34.2K",
-        avgViewsCount: 14500,
-        avgViewsLabel: "14.5K",
-        startingPrice: 1200,
-        barterAccepted: true,
-        approved: true,
-        approvalStatus: "approved",
-        avatarData: null,
-        coverKey: "cafe"
-      },
-      {
-        id: "cr_kabir_pending",
-        userId: "u_kabir",
-        displayName: "Kabir Campus Vlogs",
-        handleMasked: "@ka***pus",
-        city: "Patna",
-        category: "Education / Coaching",
-        bio: "Student life, coaching institute tours & exam prep storytelling.",
-        followersCount: 15100,
-        followersLabel: "15.1K",
-        avgViewsCount: 5600,
-        avgViewsLabel: "5.6K",
-        startingPrice: 600,
-        barterAccepted: false,
-        approved: false,
-        approvalStatus: "pending",
-        avatarData: null,
-        coverKey: "studio"
-      }
-    ],
-    shops: [
-      {
-        id: "sh_royal",
-        userId: "u_royal",
-        shopName: "Royal Vastra Boutique",
-        city: "Bettiah",
-        category: "Clothing & Fashion",
-        campaignTitle: "New Clothing Store Opening",
-        campaignOffer: "1 Store Tour Reel + 2 Stories on Launch Weekend",
-        budgetLabel: "₹800 Paid",
-        budgetAmount: 800,
-        barterOffer: false,
-        approved: true,
-        approvalStatus: "approved",
-        coverKey: "clothing"
-      },
-      {
-        id: "sh_brew",
-        userId: "u_brew",
-        shopName: "Champaran Brew Cafe",
-        city: "Bettiah",
-        category: "Food & Cafe",
-        campaignTitle: "Cold Coffee Festival Promo",
-        campaignOffer: "1 Tasting Reel + Complimentary Meal for 2",
-        budgetLabel: "Free Product Barter",
-        budgetAmount: 0,
-        barterOffer: true,
-        approved: true,
-        approvalStatus: "approved",
-        coverKey: "cafe"
-      },
-      {
-        id: "sh_motimob",
-        userId: "u_motimob",
-        shopName: "MotiHub Mobile Zone",
-        city: "Motihari",
-        category: "Mobile & Tech",
-        campaignTitle: "5G Exchange Mela Campaign",
-        campaignOffer: "1 Showroom Walkthrough Reel + Offer Callout",
-        budgetLabel: "₹1,200 Paid",
-        budgetAmount: 1200,
-        barterOffer: false,
-        approved: true,
-        approvalStatus: "approved",
-        coverKey: "studio"
-      },
-      {
-        id: "sh_patnasalon",
-        userId: "u_patnasalon",
-        shopName: "Aura Luxe Salon",
-        city: "Patna",
-        category: "Salon & Beauty",
-        campaignTitle: "Festive Makeover Collab",
-        campaignOffer: "Hair Spa + Before/After Transformation Reel",
-        budgetLabel: "₹1,500 Paid",
-        budgetAmount: 1500,
-        barterOffer: false,
-        approved: true,
-        approvalStatus: "approved",
-        coverKey: "clothing"
-      },
-      {
-        id: "sh_apex_pending",
-        userId: "u_apex",
-        shopName: "Apex Scholars Academy",
-        city: "Motihari",
-        category: "Education / Coaching",
-        campaignTitle: "New Batch Admissions Reel",
-        campaignOffer: "Campus Visit + Faculty Intro Short Video",
-        budgetLabel: "₹700 Paid",
-        budgetAmount: 700,
-        barterOffer: false,
-        approved: false,
-        approvalStatus: "pending",
-        coverKey: "studio"
-      }
-    ],
-    privateContacts: {
-      u_aarav: { phone: "+91 98350 11223", socialUrl: "https://instagram.com/aaravverma_bettiah", proofData: null },
-      u_priya: { phone: "+91 99341 44556", socialUrl: "https://instagram.com/priyaraj.style", proofData: null },
-      u_rohit: { phone: "+91 94312 77889", socialUrl: "https://youtube.com/@rohittechhindi", proofData: null },
-      u_ananya: { phone: "+91 91234 99001", socialUrl: "https://instagram.com/ananyabites.patna", proofData: null },
-      u_kabir: { phone: "+91 88776 55443", socialUrl: "https://youtube.com/@kabircampusvlogs", proofData: null },
-      u_royal: { phone: "+91 98011 33445", socialUrl: "https://instagram.com/royalvastra.bth", proofData: null },
-      u_brew: { phone: "+91 93340 66778", socialUrl: "https://instagram.com/champaranbrew", proofData: null },
-      u_motimob: { phone: "+91 99055 22119", socialUrl: "https://instagram.com/motihubmobile", proofData: null },
-      u_patnasalon: { phone: "+91 95040 88992", socialUrl: "https://instagram.com/auraluxesalon.patna", proofData: null },
-      u_apex: { phone: "+91 94700 12345", socialUrl: "https://youtube.com/@apexscholars", proofData: null }
-    },
-    chats: [
-      {
-        id: "chat_demo_1",
-        creatorUserId: "u_aarav",
-        shopUserId: "demo_shop",
-        creatorName: "Aarav Verma",
-        shopName: "Demo Fashion Store",
-        city: "Bettiah",
-        dealTitle: "Hire Aarav Verma · Vlog & Lifestyle",
-        unlocked: false,
-        unlockStatus: "pending_verification",
-        utrNumber: "436812904411",
-        unlockedCreatorContact: "",
-        unlockedShopContact: "",
-        lastMessage: "UTR submitted — waiting for Admin verification.",
-        messages: [
-          { id: "m1", role: "admin", sender: "CityCollab Admin", text: "Welcome! Real contact details stay locked until payment is verified." },
-          { id: "m2", role: "shop", sender: "Demo Fashion Store", text: "Hi Admin, we need 1 Reel this Saturday. Submitted UTR 436812904411." }
-        ]
-      },
-      {
-        id: "chat_demo_2",
-        creatorUserId: "demo_creator",
-        shopUserId: "u_royal",
-        creatorName: "Demo Creator",
-        shopName: "Royal Vastra Boutique",
-        city: "Bettiah",
-        dealTitle: "Apply: New Clothing Store Opening",
-        unlocked: true,
-        unlockStatus: "unlocked",
-        utrNumber: "436790112233",
-        unlockedCreatorContact: "Demo Creator · +91 98350 00112",
-        unlockedShopContact: "Royal Vastra Boutique · +91 98011 33445 · instagram.com/royalvastra.bth",
-        lastMessage: "Direct chat unlocked! You can share shoot timings.",
-        messages: [
-          { id: "m3", role: "admin", sender: "CityCollab Admin", text: "Payment verified! Direct Creator ↔ Shop chat is now unlocked." },
-          { id: "m4", role: "shop", sender: "Royal Vastra Boutique", text: "Namaste! Can we shoot around 11 AM on Sunday at Main Road store?" }
-        ]
-      }
-    ],
-    unlockRequests: [
-      {
-        id: "req_demo_1",
-        chatId: "chat_demo_1",
-        requesterName: "Demo Fashion Store",
-        targetName: "Aarav Verma",
-        city: "Bettiah",
-        amount: 99,
-        utrNumber: "436812904411",
-        status: "pending"
-      }
-    ],
-    notifications: [
-      {
-        id: "n1",
-        title: "Bettiah Launch Deals Live!",
-        body: "2 verified clothing & cafe brands are booking micro-creators this week.",
-        targetCity: "Bettiah",
-        targetRole: "creator",
-        fcmTopic: "city_bettiah"
-      },
-      {
-        id: "n2",
-        title: "Welcome to CityCollab",
-        body: "Every profile receives an Emerald Green tick only after Admin verification.",
-        targetCity: ALL_CITIES,
-        targetRole: "all",
-        fcmTopic: "city_all"
-      }
-    ],
-    profileDraft: {
-      avatarData: null,
-      avatarKb: null,
-      proofData: null,
-      proofKb: null
-    }
-  };
-}
-
-function loadState() {
-  try {
-    const raw = localStorage.getItem(DEMO_STORAGE_KEY);
-    if (!raw) return createSeedState();
-    return Object.assign(createSeedState(), JSON.parse(raw));
-  } catch (err) {
-    return createSeedState();
-  }
-}
-
-let state = loadState();
-let toastTimer = null;
-
-function saveState() {
-  try {
-    localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state));
-  } catch (err) {
-    console.warn("Storage quota warning:", err);
-  }
-}
-
 function showToast(msg) {
   const root = document.getElementById("toast-root");
   if (!root) return;
-  root.innerHTML = `<div class="toast">${esc(msg)}</div>`;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    root.innerHTML = "";
-  }, 2600);
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.textContent = msg;
+  root.innerHTML = "";
+  root.appendChild(el);
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => {
+    if (el.parentNode) el.remove();
+  }, 3200);
 }
 
 function activeCities() {
@@ -478,1137 +252,1184 @@ function pendingCount() {
   const pC = state.creators.filter((c) => c.approvalStatus === "pending").length;
   const pS = state.shops.filter((s) => s.approvalStatus === "pending").length;
   const pU = state.unlockRequests.filter((u) => u.status === "pending").length;
-  return pC + pS + pU;
+  return { pC, pS, pU, total: pC + pS + pU };
 }
 
 function closeModal() {
-  document.getElementById("modal-root").innerHTML = "";
+  const root = document.getElementById("modal-root");
+  if (root) root.innerHTML = "";
 }
+
+function clearAllListeners() {
+  unsubs.forEach((fn) => { try { fn(); } catch (_) {} });
+  roleUnsubs.forEach((fn) => { try { fn(); } catch (_) {} });
+  unsubs = [];
+  roleUnsubs = [];
+  if (msgUnsub) { try { msgUnsub(); } catch (_) {} msgUnsub = null; }
+  lastPrivilegeMode = null;
+}
+
+/* --- LIVE FIREBASE INITIALIZATION (v10 Modular ESM CDN) --- */
+
+async function initFirebase() {
+  if (!hasFirebaseKeys()) {
+    state.firebaseConfigured = false;
+    state.firebaseReady = false;
+    render();
+    return;
+  }
+  try {
+    const [{ initializeApp }, authMod, fsMod] = await Promise.all([
+      import("https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js"),
+      import("https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js"),
+      import("https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js")
+    ]);
+    const app = initializeApp(FIREBASE_CONFIG);
+    const auth = authMod.getAuth(app);
+    const db = fsMod.getFirestore(app, FIRESTORE_DATABASE_ID);
+    fb = { app, auth, db, authMod, fsMod };
+    state.firebaseReady = true;
+
+    authMod.onAuthStateChanged(auth, (user) => {
+      clearAllListeners();
+      state.authUser = user || null;
+      state.account = null;
+      state.roleSelected = false;
+      state.activeTab = "feed";
+      state.openChatId = null;
+      if (user) {
+        bindBaseListeners(user.uid);
+      }
+      render();
+    });
+  } catch (err) {
+    console.error("Firebase init failed:", err);
+    showToast("Failed to connect to Firebase. Check your config keys.");
+    render();
+  }
+}
+
+function bindBaseListeners(uid) {
+  const { db, fsMod } = fb;
+  const { doc, collection, query, where, onSnapshot } = fsMod;
+
+  unsubs.push(onSnapshot(doc(db, "users", uid), (snap) => {
+    if (snap.exists()) {
+      const data = { id: snap.id, ...snap.data() };
+      state.account = data;
+      const admin = data.role === "admin";
+      if (!admin) {
+        state.activeRole = data.role === "creator" ? "creator" : "shop";
+        if (state.activeTab === "admin") state.activeTab = "feed";
+      }
+      state.selectedCity = data.selectedCity || state.selectedCity || "Bettiah";
+      state.roleSelected = true;
+      bindRoleScopedListeners(uid, admin);
+    } else {
+      state.account = null;
+      state.roleSelected = false;
+      bindRoleScopedListeners(uid, false);
+    }
+    render();
+  }, (err) => console.warn("users listener:", err)));
+
+  unsubs.push(onSnapshot(collection(db, "cities"), (snap) => {
+    state.cities = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (a.order || 0) - (b.order || 0));
+    render();
+  }));
+
+  unsubs.push(onSnapshot(collection(db, "categories"), (snap) => {
+    state.categories = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (a.order || 0) - (b.order || 0));
+    render();
+  }));
+
+  unsubs.push(onSnapshot(doc(db, "settings", "app"), (snap) => {
+    state.settings = snap.exists()
+      ? { ...DEFAULT_SETTINGS, ...snap.data() }
+      : { ...DEFAULT_SETTINGS };
+    render();
+  }));
+
+  unsubs.push(onSnapshot(collection(db, "notifications"), (snap) => {
+    state.notifications = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+    render();
+  }));
+
+  unsubs.push(onSnapshot(query(collection(db, "creator_profiles"), where("userId", "==", uid)), (snap) => {
+    state.myCreatorProfile = snap.docs.length ? { id: snap.docs[0].id, ...snap.docs[0].data() } : null;
+    render();
+  }));
+
+  unsubs.push(onSnapshot(query(collection(db, "shop_profiles"), where("userId", "==", uid)), (snap) => {
+    state.myShopProfile = snap.docs.length ? { id: snap.docs[0].id, ...snap.docs[0].data() } : null;
+    render();
+  }));
+
+  unsubs.push(onSnapshot(doc(db, "private_contacts", uid), (snap) => {
+    state.myPrivateContact = snap.exists() ? { id: snap.id, ...snap.data() } : null;
+    render();
+  }));
+}
+
+function bindRoleScopedListeners(uid, admin) {
+  if (lastPrivilegeMode === admin) return;
+  lastPrivilegeMode = admin;
+  roleUnsubs.forEach((fn) => { try { fn(); } catch (_) {} });
+  roleUnsubs = [];
+
+  const { db, fsMod } = fb;
+  const { collection, query, where, onSnapshot } = fsMod;
+
+  if (admin) {
+    ensureAdminSeedDefaults();
+    roleUnsubs.push(onSnapshot(collection(db, "creator_profiles"), (snap) => {
+      state.creators = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      render();
+    }));
+    roleUnsubs.push(onSnapshot(collection(db, "shop_profiles"), (snap) => {
+      state.shops = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      render();
+    }));
+    roleUnsubs.push(onSnapshot(collection(db, "private_contacts"), (snap) => {
+      const map = {};
+      snap.docs.forEach((d) => { const v = d.data(); map[v.userId || d.id] = v; });
+      state.adminPrivateContacts = map;
+      render();
+    }));
+    roleUnsubs.push(onSnapshot(collection(db, "chats"), (snap) => {
+      state.chats = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      render();
+    }));
+    roleUnsubs.push(onSnapshot(collection(db, "unlockRequests"), (snap) => {
+      state.unlockRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      render();
+    }));
+  } else {
+    state.adminPrivateContacts = {};
+    roleUnsubs.push(onSnapshot(query(collection(db, "creator_profiles"), where("approved", "==", true)), (snap) => {
+      state.creators = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      render();
+    }));
+    roleUnsubs.push(onSnapshot(query(collection(db, "shop_profiles"), where("approved", "==", true)), (snap) => {
+      state.shops = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      render();
+    }));
+    roleUnsubs.push(onSnapshot(query(collection(db, "chats"), where("participantUids", "array-contains", uid)), (snap) => {
+      state.chats = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      render();
+    }));
+    roleUnsubs.push(onSnapshot(query(collection(db, "unlockRequests"), where("requesterId", "==", uid)), (snap) => {
+      state.unlockRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      render();
+    }));
+  }
+}
+
+async function ensureAdminSeedDefaults() {
+  if (!fb) return;
+  const { db, fsMod } = fb;
+  const { collection, doc, getDocs, getDoc, setDoc, serverTimestamp } = fsMod;
+  try {
+    const citySnap = await getDocs(collection(db, "cities"));
+    if (citySnap.empty) {
+      const defaults = [["bettiah", "Bettiah", 1], ["motihari", "Motihari", 2], ["patna", "Patna", 3]];
+      for (const [id, name, order] of defaults) {
+        await setDoc(doc(db, "cities", id), { name, active: true, order, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      }
+    }
+    const catSnap = await getDocs(collection(db, "categories"));
+    if (catSnap.empty) {
+      const cats = [
+        ["clothing_fashion", "Clothing & Fashion", 1],
+        ["food_cafe", "Food & Cafe", 2],
+        ["mobile_tech", "Mobile & Tech", 3],
+        ["salon_beauty", "Salon & Beauty", 4],
+        ["education_coaching", "Education / Coaching", 5],
+        ["vlog_lifestyle", "Vlog & Lifestyle", 6]
+      ];
+      for (const [id, name, order] of cats) {
+        await setDoc(doc(db, "categories", id), { name, active: true, order, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      }
+    }
+    const sRef = doc(db, "settings", "app");
+    if (!(await getDoc(sRef)).exists()) {
+      await setDoc(sRef, { ...DEFAULT_SETTINGS, updatedAt: serverTimestamp() });
+    }
+  } catch (err) {
+    console.warn("ensureAdminSeedDefaults skipped:", err);
+  }
+}
+
+function openChatThread(chatId) {
+  state.openChatId = chatId;
+  state.activeTab = "chats";
+  state.contactWarning = "";
+  state.activeMessages = [];
+  if (msgUnsub) { msgUnsub(); msgUnsub = null; }
+  if (!fb || !state.authUser) return render();
+  const { db, fsMod } = fb;
+  const { collection, query, where, onSnapshot } = fsMod;
+  const base = collection(db, "chats", chatId, "messages");
+  const q = isAdminUser() ? base : query(base, where("participantUids", "array-contains", state.authUser.uid));
+  msgUnsub = onSnapshot(q, (snap) => {
+    state.activeMessages = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0));
+    render();
+  });
+  render();
+}
+
+/* --- MODALS --- */
 
 function openCityPicker() {
   const modalRoot = document.getElementById("modal-root");
-  const options = [ALL_CITIES].concat(activeCities().map((c) => c.name));
+  const list = [ALL_CITIES, ...activeCities().map((c) => c.name)];
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="city-backdrop">
       <div class="modal-sheet">
         <div class="sheet-handle"></div>
-        <h3 style="margin:0 0 4px;font-family:var(--font-display);">Choose Your City</h3>
-        <p style="margin:0 0 10px;font-size:12px;color:var(--slate-500);">Switch feeds in 1 tap. Cities are managed live by Admin.</p>
-        ${options.map((city) => `
-          <button class="city-option ${state.selectedCity === city ? "selected" : ""}" data-city="${esc(city)}">
-            <span>${city === ALL_CITIES ? "&#127760;" : "&#128205;"} ${esc(city)}</span>
-            <span>${state.selectedCity === city ? "&#10003;" : ""}</span>
+        <h2 style="margin:0;font-family:var(--font-display);font-size:20px;">Choose Your City</h2>
+        <p style="margin:4px 0 12px;color:var(--slate-500);font-size:12.5px;">Live cities managed by CityCollab Admin.</p>
+        ${list.map((name) => `
+          <button class="city-option ${state.selectedCity === name ? "selected" : ""}" data-city="${esc(name)}">
+            <span>${name === ALL_CITIES ? "🌐 All Cities" : "📍 " + esc(name)}</span>
+            <span>${state.selectedCity === name ? "✓" : ""}</span>
           </button>
         `).join("")}
       </div>
-    </div>
-  `;
+    </div>`;
   modalRoot.querySelector("#city-backdrop").addEventListener("click", (e) => {
     if (e.target.id === "city-backdrop") closeModal();
   });
   modalRoot.querySelectorAll("[data-city]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.selectedCity = btn.getAttribute("data-city");
-      saveState();
+    btn.addEventListener("click", async () => {
+      const city = btn.getAttribute("data-city");
+      state.selectedCity = city;
       closeModal();
       render();
+      if (fb && state.authUser && state.roleSelected) {
+        const { doc, updateDoc, serverTimestamp } = fb.fsMod;
+        try {
+          await updateDoc(doc(fb.db, "users", state.authUser.uid), {
+            selectedCity: city,
+            updatedAt: serverTimestamp()
+          });
+        } catch (err) { console.warn(err); }
+      }
+      showToast(`Filtered to ${city}`);
     });
   });
 }
 
 function openPaymentModal(chat) {
+  const fee = Number(state.settings.unlockFee || DEFAULT_SETTINGS.unlockFee);
+  const upiId = state.settings.upiId || DEFAULT_SETTINGS.upiId;
+  const payee = state.settings.adminDisplayName || DEFAULT_SETTINGS.adminDisplayName;
+  const upiGeneric = buildUpiUri("upi://pay", upiId, payee, fee);
+  const phonePeLink = buildUpiUri("phonepe://pay", upiId, payee, fee);
+  const gpayLink = buildUpiUri("tez://upi/pay", upiId, payee, fee);
+  const paytmLink = buildUpiUri("paytmmp://pay", upiId, payee, fee);
+
+  let proofDataUrl = chat.proofScreenshotBase64 || "";
+  let proofKb = null;
+
   const modalRoot = document.getElementById("modal-root");
-  const fee = state.settings.unlockFee;
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="upi-backdrop">
       <div class="modal-sheet">
         <div class="sheet-handle"></div>
-        <h3 style="margin:0;text-align:center;font-family:var(--font-display);">Unlock Direct Contact · ₹${fee}</h3>
-        <p style="margin:4px 0 0;text-align:center;font-size:12px;color:var(--slate-500);">Zero gateway fees · Pay Admin UPI and submit your UTR.</p>
-        <div class="qr-box">
-          <div class="qr-grid"><span>UPI QR</span></div>
-          <div style="font-size:12px;font-weight:700;">${esc(state.settings.adminDisplayName)}</div>
-          <button class="btn btn-outline btn-sm" id="copy-upi-btn" style="margin-top:8px;">
-            ${esc(state.settings.adminUpiId)} &nbsp;&#128203;
-          </button>
+        <h2 style="margin:0;text-align:center;font-family:var(--font-display);font-size:20px;">Hire / Connect — ₹${fee}</h2>
+        <p style="margin:4px 0 10px;text-align:center;color:var(--slate-500);font-size:12.5px;">0% fee · Pay via UPI &amp; submit Screenshot or 12-digit UTR. Returning never auto-unlocks.</p>
+
+        <div class="upi-links-grid">
+          <a class="upi-app-btn primary" href="${esc(phonePeLink)}">Pay ₹${fee} via PhonePe</a>
+          <div class="upi-row-two">
+            <a class="upi-app-btn" href="${esc(gpayLink)}">Google Pay</a>
+            <a class="upi-app-btn" href="${esc(paytmLink)}">Paytm</a>
+          </div>
+          <a class="upi-app-btn emerald-outline" href="${esc(upiGeneric)}">Pay via Any UPI App</a>
         </div>
-        <div class="field-group">
-          <label for="utr-input">12-digit UTR / Transaction Ref No.</label>
-          <input id="utr-input" class="input" placeholder="e.g. 436812904411" value="${esc(chat.utrNumber || "")}" />
+
+        <div class="qr-box" style="width:100%;max-width:260px;">
+          ${state.settings.qrCodeBase64
+            ? `<img class="qr-image" src="${esc(state.settings.qrCodeBase64)}" alt="Admin UPI QR Code"/>`
+            : `<div class="qr-grid"><span>UPI ₹${fee}</span></div>`}
+          <div style="font-size:12px;font-weight:700;color:var(--slate-900);">${esc(payee)}</div>
+          <button class="btn btn-outline btn-sm" id="copy-upi-btn" style="margin-top:8px;">${esc(upiId)} · Copy UPI</button>
         </div>
-        <button class="btn btn-primary" id="submit-utr-btn" style="margin-top:12px;">Submit UTR for Verification</button>
-        <p class="cta-note">${esc(state.settings.refundPolicyText)}</p>
+
+        <label class="field-label" style="margin-top:14px;">Upload Payment Screenshot (Auto 80–120 KB)</label>
+        <input id="proof-file-input" type="file" accept="image/*" class="field-input"/>
+        <div id="proof-preview-wrap">
+          ${proofDataUrl ? `<img class="proof-preview-img" src="${esc(proofDataUrl)}" alt="Payment screenshot"/>` : ""}
+        </div>
+
+        <div class="or-divider">— OR ENTER 12-DIGIT UTR —</div>
+        <input id="utr-input" class="field-input" inputmode="numeric" maxlength="12" value="${esc(chat.utrNumber || "")}" placeholder="12-digit UTR / Ref Number (e.g. 436812904411)"/>
+
+        <button class="btn btn-emerald btn-block" id="submit-proof-btn" style="margin-top:14px;">Submit Proof for Admin Verification</button>
+        <p class="trust-microcopy">${esc(trustCopy())}</p>
       </div>
-    </div>
-  `;
+    </div>`;
+
   modalRoot.querySelector("#upi-backdrop").addEventListener("click", (e) => {
     if (e.target.id === "upi-backdrop") closeModal();
   });
-  modalRoot.querySelector("#copy-upi-btn").addEventListener("click", () => {
-    if (navigator.clipboard) navigator.clipboard.writeText(state.settings.adminUpiId).catch(() => {});
-    showToast("Copied UPI ID: " + state.settings.adminUpiId);
+
+  modalRoot.querySelector("#copy-upi-btn").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(upiId); } catch (_) {}
+    showToast(`Copied UPI: ${upiId}`);
   });
-  modalRoot.querySelector("#submit-utr-btn").addEventListener("click", () => {
-    const utr = modalRoot.querySelector("#utr-input").value.trim();
-    if (utr.length < 6) {
-      showToast("Enter a valid UTR (6+ characters).");
-      return;
+
+  modalRoot.querySelector("#proof-file-input").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const { dataUrl, kb } = await compressImageFile(file);
+      proofDataUrl = dataUrl;
+      proofKb = kb;
+      modalRoot.querySelector("#proof-preview-wrap").innerHTML =
+        `<img class="proof-preview-img" src="${esc(dataUrl)}" alt="Payment screenshot"/><div class="trust-microcopy">Compressed to ${kb} KB</div>`;
+    } catch (err) {
+      showToast(err.message || "Compression failed");
     }
-    chat.utrNumber = utr;
-    chat.unlockStatus = "pending_verification";
-    chat.lastMessage = `UTR ${utr} submitted for Admin verification.`;
-    state.unlockRequests.unshift({
-      id: "req_" + Date.now(),
-      chatId: chat.id,
-      requesterName: state.role === "shop" ? chat.shopName : chat.creatorName,
-      targetName: state.role === "shop" ? chat.creatorName : chat.shopName,
-      city: chat.city,
-      amount: fee,
-      utrNumber: utr,
-      status: "pending"
-    });
-    saveState();
-    closeModal();
-    showToast("UTR submitted! Verify in Admin → Unlocks.");
-    render();
+  });
+
+  modalRoot.querySelector("#submit-proof-btn").addEventListener("click", async () => {
+    const utr = modalRoot.querySelector("#utr-input").value.replace(/\D/g, "").slice(0, 12);
+    const hasUtr = utr.length === 12;
+    const hasShot = Boolean(proofDataUrl && proofDataUrl.length >= 100);
+    if (!hasUtr && !hasShot) {
+      return showToast("Upload a payment screenshot or enter a valid 12-digit UTR.");
+    }
+    const proofType = hasUtr && hasShot ? "both" : hasShot ? "screenshot" : "utr";
+    const { db, fsMod } = fb;
+    const { doc, updateDoc, addDoc, collection, serverTimestamp } = fsMod;
+    try {
+      const chatUpdates = {
+        unlockStatus: "pending_verification",
+        lastMessage: proofType === "both"
+          ? `UPI screenshot & UTR ${utr} submitted for verification.`
+          : proofType === "screenshot"
+            ? "UPI payment screenshot submitted for verification."
+            : `UTR ${utr} submitted for verification.`,
+        updatedAt: serverTimestamp()
+      };
+      if (hasUtr) chatUpdates.utrNumber = utr;
+      if (hasShot) chatUpdates.proofScreenshotBase64 = proofDataUrl;
+      await updateDoc(doc(db, "chats", chat.id), chatUpdates);
+
+      await addDoc(collection(db, "unlockRequests"), {
+        chatId: chat.id,
+        requesterId: state.authUser.uid,
+        requesterName: state.account?.displayName || state.authUser.displayName || "User",
+        requesterRole: state.activeRole,
+        targetName: state.activeRole === "shop" ? chat.creatorName : chat.shopName,
+        city: chat.city,
+        amount: fee,
+        utrNumber: hasUtr ? utr : "",
+        ...(hasShot ? { screenshotBase64: proofDataUrl } : {}),
+        proofType,
+        status: "pending",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+
+      closeModal();
+      showToast("Proof submitted! Chat stays locked until Admin verifies money in bank/PhonePe.");
+    } catch (err) {
+      showToast(err.message || "Could not submit proof.");
+    }
   });
 }
 
-function renderWelcome() {
-  const modeNote = hasFirebaseKeys()
-    ? `Firebase project <strong>${esc(FIREBASE_CONFIG.projectId)}</strong> configured.`
-    : "Interactive local demo mode ready with Bettiah, Motihari & Patna listings.";
+/* --- VIEWS --- */
 
+function renderWelcome() {
   return `
-    <div class="dark-header" style="position:static;padding:22px 18px;">
+    <div class="hero-card">
       <div class="brand-group">
-        <div class="brand-icon"><img src="./assets/icon-192.png" alt="CityCollab icon" /></div>
+        ${LOGO_SVG}
         <div>
-          <h2 class="brand-title">CityCollab</h2>
-          <p class="brand-subtitle">Local Micro-Creator &amp; Business Hub</p>
+          <h1 class="brand-title">CityCollab</h1>
+          <div class="brand-subtitle">Verified Local Collabs</div>
         </div>
       </div>
-      <div class="hero-banner-card">
-        <img src="./assets/hero-collab.jpg" alt="Male content creator and local shop owner shaking hands" />
+      <div class="hero-img-wrap">
+        <img src="./assets/hero-collab.jpg" alt="Young male local creator shaking hands with a young male shopkeeper"/>
       </div>
-      <div class="hero-copy">
-        <h1>Hire verified local creators.<br />Grow your city business.</h1>
-        <p>Built for Bettiah, Motihari, Patna &amp; unlimited cities — powered by Admin-First Escrow &amp; Green Tick trust.</p>
-      </div>
+      <h2 class="hero-heading">Hire verified local creators.<br/>Grow your city business.</h2>
+      <p class="hero-copy">100% live Firebase Firestore marketplace — dynamic cities, Green Tick verification, and ₹${esc(state.settings.unlockFee)} Admin-First Escrow.</p>
     </div>
-    <div class="welcome-body">
-      <div class="trust-grid">
-        <div class="trust-tile"><div class="trust-icon">&#10003;</div><div><strong>Green Tick</strong><span>Manual Admin Check</span></div></div>
-        <div class="trust-tile"><div class="trust-icon">&#128274;</div><div><strong>Contact Lock</strong><span>Zero Spam Calls</span></div></div>
-        <div class="trust-tile"><div class="trust-icon">&#128737;</div><div><strong>Escrow Chat</strong><span>Refund Guarantee</span></div></div>
-        <div class="trust-tile"><div class="trust-icon">&#128205;</div><div><strong>1-Tap Cities</strong><span>Live Admin Managed</span></div></div>
+
+    <div class="section">
+      ${!state.firebaseConfigured ? `
+        <div class="setup-banner">
+          <strong>Live Firebase Setup Needed:</strong> Add your web app <code>apiKey</code> and <code>appId</code> inside <code>./app.js</code> (<code>FIREBASE_CONFIG</code>) to enable Google Sign-In &amp; live Firestore sync. Mock/demo data is disabled.
+        </div>` : ""}
+      <div class="feature-grid">
+        <div class="feature-tile"><div class="feature-icon">✓</div><div><strong>Green Tick</strong><span>Manual Admin Check</span></div></div>
+        <div class="feature-tile"><div class="feature-icon">🔒</div><div><strong>Contact Lock</strong><span>Zero Spam Calls</span></div></div>
+        <div class="feature-tile"><div class="feature-icon">₹${esc(state.settings.unlockFee)}</div><div><strong>UPI Deep Link</strong><span>0% Gateway Fee</span></div></div>
+        <div class="feature-tile"><div class="feature-icon">📍</div><div><strong>1-Tap Cities</strong><span>Live Admin Managed</span></div></div>
       </div>
-      <button class="btn btn-primary" id="enter-shop-btn">Enter as Shop / Business (Browse Creators)</button>
-      <button class="btn btn-dark" id="enter-creator-btn">Enter as Creator (Browse Campaigns)</button>
-      <button class="btn btn-outline" id="enter-admin-btn">Open Admin Dashboard Demo</button>
-      <p style="text-align:center;font-size:11.5px;color:var(--slate-500);margin:4px 0 0;">${modeNote}</p>
+      <div style="margin-top:16px;">
+        <button class="btn btn-emerald btn-block" id="google-signin-btn" ${!state.firebaseConfigured ? "disabled" : ""}>Sign in with Google</button>
+      </div>
+    </div>`;
+}
+
+function renderRolePicker() {
+  return `
+    <div class="dark-header">
+      <div class="brand-group">${LOGO_SVG}<div><h1 class="brand-title">CityCollab</h1><div class="brand-subtitle">Verified Local Collabs</div></div></div>
     </div>
-  `;
+    <div class="section" style="padding-top:28px;">
+      ${VERIFIED_BADGE_HTML("Strict Role Separation")}
+      <h2 style="margin:14px 0 6px;font-family:var(--font-display);font-size:24px;">Welcome! Choose your role</h2>
+      <p style="margin:0 0 20px;color:var(--slate-600);font-size:13.5px;">Creators see ONLY Shops. Shops see ONLY Creators.</p>
+      <div class="card" id="pick-shop-btn" style="cursor:pointer;border:1.5px solid var(--emerald);">
+        <strong style="font-size:16px;">I'm a Shop / Business</strong>
+        <p style="margin:4px 0 0;color:var(--slate-600);font-size:12.5px;">Browse Admin-approved micro-creators and hire via ₹${esc(state.settings.unlockFee)} escrow chat.</p>
+      </div>
+      <div class="card" id="pick-creator-btn" style="cursor:pointer;">
+        <strong style="font-size:16px;">I'm a Micro-Creator</strong>
+        <p style="margin:4px 0 0;color:var(--slate-600);font-size:12.5px;">Browse verified shop campaigns &amp; barter offers. Real contact stays locked.</p>
+      </div>
+    </div>`;
+}
+
+function renderShopBanner(shop) {
+  const tone = /food|cafe/i.test(shop.category || "")
+    ? "tone-cafe"
+    : /mobile|tech/i.test(shop.category || "")
+      ? "tone-tech"
+      : "";
+  if (shop.avatarBase64) {
+    return `
+      <div class="banner-wrap">
+        <img src="${esc(shop.avatarBase64)}" alt="${esc(shop.shopName)} storefront"/>
+        ${shop.approved ? `<div class="banner-badge-tr">${VERIFIED_BADGE_HTML()}</div>` : ""}
+        <div class="banner-chip-bl">${esc(shop.city)} · ${esc(shop.category)}</div>
+      </div>`;
+  }
+  return `
+    <div class="auto-storefront ${tone}">
+      <div class="auto-storefront-icon">${STOREFRONT_ICON_SVG}</div>
+      <h3 class="auto-storefront-name">${esc(shop.shopName || "Verified Local Shop")}</h3>
+      ${shop.approved ? `<div class="banner-badge-tr">${VERIFIED_BADGE_HTML()}</div>` : ""}
+      <div class="banner-chip-bl">${esc(shop.city)} · ${esc(shop.category)}</div>
+    </div>`;
 }
 
 function renderFeed() {
-  const isShop = state.role === "shop";
+  const cats = [ALL_CATEGORIES, ...activeCategories().map((c) => c.name)];
   const q = state.searchQuery.trim().toLowerCase();
-  const cats = [ALL_CATEGORIES].concat(activeCategories().map((c) => c.name));
+  const isShop = state.activeRole === "shop";
+  const fee = Number(state.settings.unlockFee || DEFAULT_SETTINGS.unlockFee);
 
-  const header = `
+  const items = isShop
+    ? state.creators.filter((c) =>
+        c.approved &&
+        (state.selectedCity === ALL_CITIES || c.city === state.selectedCity) &&
+        (state.selectedCategory === ALL_CATEGORIES || c.category === state.selectedCategory) &&
+        (!q || (c.displayName + " " + c.category + " " + c.city + " " + (c.bio || "")).toLowerCase().includes(q))
+      )
+    : state.shops.filter((s) =>
+        s.approved &&
+        (state.selectedCity === ALL_CITIES || s.city === state.selectedCity) &&
+        (state.selectedCategory === ALL_CATEGORIES || s.category === state.selectedCategory) &&
+        (!q || (s.shopName + " " + s.campaignTitle + " " + s.category + " " + s.city).toLowerCase().includes(q))
+      );
+
+  return `
     <div class="dark-header">
       <div class="header-row">
         <div class="brand-group">
-          <div class="brand-icon"><img src="./assets/icon-192.png" alt="CityCollab" /></div>
-          <div style="min-width:0;">
+          ${LOGO_SVG}
+          <div>
             <h1 class="brand-title">CityCollab</h1>
-            <p class="brand-subtitle">${isShop ? "Creators Feed · Shop Mode" : "Campaigns Feed · Creator Mode"}</p>
+            <div class="brand-subtitle">Verified Local Collabs</div>
           </div>
         </div>
-        <button class="city-pill" id="city-picker-btn">
-          <span class="pin">&#128205;</span>
-          <span>${esc(state.selectedCity)}</span>
-          <span>&#9662;</span>
-        </button>
+        <button class="city-pill" id="open-city-picker">📍 ${esc(state.selectedCity)} ▾</button>
       </div>
-      <div class="demo-switch-bar">
-        <span class="demo-switch-label">&#8644; Role Separation:</span>
-        <div class="demo-chip-group">
-          <button class="demo-chip ${isShop ? "active" : ""}" data-switch-role="shop">Shop View</button>
-          <button class="demo-chip ${!isShop ? "active" : ""}" data-switch-role="creator">Creator View</button>
-        </div>
-      </div>
-      <div class="search-wrap">
-        <span class="search-icon">&#128269;</span>
-        <input id="feed-search" class="search-input" value="${esc(state.searchQuery)}" placeholder="${isShop ? "Search verified creators..." : "Search shop campaigns..."}" />
-        ${state.searchQuery ? `<button class="search-clear" id="search-clear-btn">&#10005;</button>` : ""}
+      <div class="search-box">
+        <span style="color:var(--slate-400);">🔍</span>
+        <input id="feed-search" placeholder="Search ${isShop ? "creators" : "shop campaigns"} in ${esc(state.selectedCity)}..." value="${esc(state.searchQuery)}"/>
       </div>
     </div>
-    <div class="cat-strip">
-      ${cats.map((cat) => `<button class="cat-chip ${state.selectedCategory === cat ? "active" : ""}" data-cat="${esc(cat)}">${esc(cat)}</button>`).join("")}
-    </div>
-  `;
 
-  let listHtml = "";
-  if (isShop) {
-    const items = state.creators.filter((c) => {
-      if (!c.approved) return false;
-      const cityOk = state.selectedCity === ALL_CITIES || c.city === state.selectedCity;
-      const catOk = state.selectedCategory === ALL_CATEGORIES || c.category === state.selectedCategory;
-      const qOk = !q || [c.displayName, c.category, c.city, c.bio].join(" ").toLowerCase().includes(q);
-      return cityOk && catOk && qOk;
-    });
-    listHtml = `
-      <div class="section-intro">
-        <div class="section-icon">&#127909;</div>
-        <div>
-          <h2>${items.length} Verified Creators</h2>
-          <p>Shops see ONLY Admin-approved micro-creators.</p>
-        </div>
-      </div>
-      ${items.length === 0 ? `<div class="empty-card"><h3>No verified creators here yet</h3><p>Switch to All Cities or clear filters.</p></div>` : items.map((c) => `
+    <div class="chips-row">
+      ${cats.map((c) => `<button class="chip ${state.selectedCategory === c ? "active" : ""}" data-cat="${esc(c)}">${esc(c)}</button>`).join("")}
+    </div>
+
+    <div class="section" style="padding-top:4px;">
+      ${items.length === 0 ? `
+        <div class="empty-card">
+          <div style="font-size:28px;">📍</div>
+          <h3>No approved ${isShop ? "creators" : "campaigns"} in ${esc(state.selectedCity)} yet</h3>
+          <p style="margin:0;font-size:12.5px;">Switch to All Cities or reset the category filter.</p>
+        </div>` : isShop ? items.map((c) => `
         <article class="card">
-          <div class="card-body">
-            <div class="profile-row">
-              <div class="avatar">${c.avatarData ? `<img src="${esc(c.avatarData)}" alt="${esc(c.displayName)}" />` : esc(initialsOf(c.displayName))}</div>
-              <div class="profile-meta">
-                <h3>${esc(c.displayName)}</h3>
-                <p>${esc(c.handleMasked)} · Locked until verified</p>
-              </div>
-              <span class="verified-badge">&#10003; Admin Approved</span>
+          <div class="card-top">
+            <div class="avatar">${c.avatarBase64 ? `<img src="${esc(c.avatarBase64)}" alt="${esc(c.displayName)}"/>` : esc(initialsOf(c.displayName))}</div>
+            <div class="card-head-text">
+              <h3 class="card-name">${esc(c.displayName)}</h3>
+              <div class="card-sub">${esc(c.handleMasked)} · Locked until verified</div>
             </div>
-            <p class="card-bio">${esc(c.bio)}</p>
-            <div class="stats-grid">
-              <div class="stat-box"><span>Followers</span><strong>${esc(c.followersLabel)}</strong></div>
-              <div class="stat-box"><span>Avg. Views</span><strong>${esc(c.avgViewsLabel)}</strong></div>
-              <div class="stat-box"><span>Category</span><strong>${esc(c.category)}</strong></div>
-              <div class="stat-box"><span>City</span><strong>${esc(c.city)}</strong></div>
-            </div>
-            <div class="pill-row">
-              <span class="pill pill-emerald">Starting ₹${esc(c.startingPrice)}</span>
-              ${c.barterAccepted ? `<span class="pill pill-slate">Barter Accepted</span>` : ""}
-            </div>
-            <div class="privacy-strip">&#128274; Real phone/WhatsApp &amp; Instagram/YouTube link stay hidden until Admin unlocks.</div>
-            <button class="btn btn-primary" style="margin-top:12px;" data-hire="${esc(c.id)}">Hire / Connect — ₹${state.settings.unlockFee}</button>
-            <p class="cta-note">${esc(state.settings.refundPolicyText)}</p>
+            ${c.approved ? VERIFIED_BADGE_HTML() : ""}
           </div>
-        </article>
-      `).join("")}
-    `;
-  } else {
-    const items = state.shops.filter((s) => {
-      if (!s.approved) return false;
-      const cityOk = state.selectedCity === ALL_CITIES || s.city === state.selectedCity;
-      const catOk = state.selectedCategory === ALL_CATEGORIES || s.category === state.selectedCategory;
-      const qOk = !q || [s.shopName, s.campaignTitle, s.category, s.city].join(" ").toLowerCase().includes(q);
-      return cityOk && catOk && qOk;
-    });
-    listHtml = `
-      <div class="section-intro">
-        <div class="section-icon">&#127978;</div>
-        <div>
-          <h2>${items.length} Active Brand Campaigns</h2>
-          <p>Creators see ONLY Admin-approved shops &amp; offers.</p>
-        </div>
-      </div>
-      ${items.length === 0 ? `<div class="empty-card"><h3>No campaigns in ${esc(state.selectedCity)} yet</h3><p>Switch to All Cities or check Alerts for new drops.</p></div>` : items.map((s) => `
-        <article class="card">
-          <div class="card-cover">
-            <img src="${esc(COVER_MAP[s.coverKey] || COVER_MAP.clothing)}" alt="${esc(s.shopName)}" />
-            <span class="verified-badge cover-badge-top">&#10003; Admin Approved</span>
-            <span class="cover-badge-bottom">${esc(s.city)} · ${esc(s.category)}</span>
+          ${c.bio ? `<p class="card-bio">${esc(c.bio)}</p>` : ""}
+          <div class="stats-grid">
+            <div class="stat-tile"><div class="stat-label">Followers</div><div class="stat-value">${esc(c.followersLabel)}</div></div>
+            <div class="stat-tile"><div class="stat-label">Avg. Views</div><div class="stat-value">${esc(c.avgViewsLabel)}</div></div>
+            <div class="stat-tile"><div class="stat-label">Category</div><div class="stat-value">${esc(c.category)}</div></div>
+            <div class="stat-tile"><div class="stat-label">City</div><div class="stat-value">${esc(c.city)}</div></div>
           </div>
+          <div class="pill-row">
+            <span class="pill pill-emerald">Starting ₹${esc(c.startingPrice)}</span>
+            ${c.barterAccepted ? `<span class="pill pill-slate">Barter Accepted</span>` : ""}
+          </div>
+          <div class="lock-strip">🔒 Real Instagram/YouTube link &amp; WhatsApp number stay hidden until Admin unlocks.</div>
+          <button class="btn btn-emerald btn-block" data-hire="${esc(c.id)}">Hire / Connect — ₹${fee}</button>
+          <p class="trust-microcopy">${esc(trustCopy())}</p>
+        </article>`).join("") : items.map((s) => `
+        <article class="card card-flush">
+          ${renderShopBanner(s)}
           <div class="card-body">
             <div style="font-size:12px;font-weight:700;color:var(--emerald-dark);">${esc(s.shopName)}</div>
-            <h3 style="margin:2px 0 6px;font-family:var(--font-display);font-size:17px;">${esc(s.campaignTitle)}</h3>
-            <p class="card-bio" style="margin-top:0;">${esc(s.campaignOffer)}</p>
-            <div class="pill-row">
-              <span class="pill ${s.barterOffer && s.budgetAmount === 0 ? "pill-amber" : "pill-emerald"}">${esc(s.budgetLabel)}</span>
+            <h3 class="card-name" style="margin-top:2px;">${esc(s.campaignTitle)}</h3>
+            <p class="card-bio">${esc(s.campaignOffer)}</p>
+            <div class="pill-row" style="margin-bottom:12px;">
+              <span class="pill ${s.barterOffer && !s.budgetAmount ? "pill-amber" : "pill-emerald"}">${esc(s.budgetLabel)}</span>
               <span class="pill pill-slate">Escrow Protected</span>
             </div>
-            <button class="btn btn-primary" style="margin-top:14px;" data-apply="${esc(s.id)}">Apply / Talk to Admin</button>
+            <button class="btn btn-emerald btn-block" data-apply="${esc(s.id)}">Apply / Talk to Admin</button>
           </div>
-        </article>
-      `).join("")}
-    `;
-  }
-
-  return `${header}<div class="content-pad">${listHtml}</div>`;
+        </article>`).join("")}
+    </div>`;
 }
 
 function renderChats() {
-  const openChat = state.openChatId ? state.chats.find((c) => c.id === state.openChatId) : null;
-  if (!openChat) {
+  if (state.openChatId) {
+    const chat = state.chats.find((c) => c.id === state.openChatId);
+    if (!chat) { state.openChatId = null; return renderChats(); }
+    const fee = Number(state.settings.unlockFee || DEFAULT_SETTINGS.unlockFee);
     return `
-      <div class="dark-header">
-        <h1 class="brand-title">Deal Chats</h1>
-        <p class="brand-subtitle">Admin-First Escrow threads · Contact unlocks after verification</p>
-      </div>
-      <div class="content-pad">
-        ${state.chats.length === 0 ? `<div class="empty-card"><h3>No deal chats yet</h3><p>Tap Hire or Apply on any verified card to start.</p></div>` : state.chats.map((c) => `
-          <div class="card" style="cursor:pointer;" data-open-chat="${esc(c.id)}">
-            <div class="card-body">
-              <div class="header-row">
-                <strong style="font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(c.dealTitle)}</strong>
-                <span class="pill ${c.unlocked ? "pill-emerald" : c.unlockStatus === "pending_verification" ? "pill-amber" : "pill-slate"}">
-                  ${c.unlocked ? "Unlocked" : c.unlockStatus === "pending_verification" ? "UTR Pending" : "Locked"}
-                </span>
-              </div>
-              <div style="font-size:11.5px;color:var(--emerald-dark);font-weight:600;margin-top:4px;">${esc(c.shopName)} &#8596; ${esc(c.creatorName)} · ${esc(c.city)}</div>
-              <div style="font-size:12.5px;color:var(--slate-600);margin-top:6px;">${esc(c.lastMessage || "")}</div>
+      <div class="chat-shell">
+        <div class="dark-header">
+          <div class="chat-header-row">
+            <button class="back-btn" id="chat-back">←</button>
+            <div style="flex:1;min-width:0;">
+              <div style="font-weight:700;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(chat.dealTitle)}</div>
+              <div style="font-size:11px;color:var(--slate-400);">${esc(chat.shopName)} ↔ ${esc(chat.creatorName)} · ${esc(chat.city)}</div>
             </div>
+            <span class="pill ${chat.unlocked ? "pill-emerald" : "pill-amber"}">${chat.unlocked ? "Unlocked" : "Locked"}</span>
           </div>
-        `).join("")}
-      </div>
-    `;
+        </div>
+        ${chat.unlocked ? `
+          <div class="chat-banner unlocked">
+            <strong>🔓 Direct Chat Unlocked · Verified Contacts</strong>
+            ${chat.unlockedCreatorContact ? `<div style="margin-top:4px;">Creator: ${esc(chat.unlockedCreatorContact)}</div>` : ""}
+            ${chat.unlockedShopContact ? `<div>Shop: ${esc(chat.unlockedShopContact)}</div>` : ""}
+          </div>` : `
+          <div class="chat-banner locked">
+            <strong>🔒 ${chat.unlockStatus === "pending_verification" ? "Proof Pending Admin Check" : "Admin-First Chat Active · Direct Contact Locked"}</strong>
+            <div style="margin:4px 0 8px;">Returning from UPI never auto-unlocks. Pay ₹${fee} &amp; submit screenshot or 12-digit UTR.</div>
+            <button class="btn btn-emerald btn-block" id="open-upi-btn" style="min-height:46px;">${chat.unlockStatus === "pending_verification" ? "View UPI QR / Update Proof" : `Hire / Connect — ₹${fee}`}</button>
+          </div>`}
+        <div class="messages-area">
+          ${state.activeMessages.map((m) => {
+            const cls = m.senderRole === "admin" ? "admin" : m.senderId === state.authUser?.uid ? "me" : "other";
+            return `<div class="bubble ${cls}"><div class="bubble-sender">${esc(m.senderRole === "admin" ? "CityCollab Admin" : m.senderName)}</div><div>${esc(m.text)}</div></div>`;
+          }).join("")}
+        </div>
+        ${state.contactWarning ? `<div class="warning-strip" id="dismiss-warn">⚠️ ${esc(state.contactWarning)}</div>` : ""}
+        <div class="composer">
+          <input id="chat-draft" placeholder="${chat.unlocked ? "Message directly..." : "Message Admin (no @handle or phone)..."}"/>
+          <button class="send-btn" id="chat-send">➤</button>
+        </div>
+      </div>`;
   }
 
   return `
     <div class="dark-header">
-      <div class="header-row">
-        <button id="chat-back-btn" style="color:var(--white);font-size:20px;padding:6px 10px 6px 0;">&#8592;</button>
-        <div style="flex:1;min-width:0;">
-          <div style="font-weight:700;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(openChat.dealTitle)}</div>
-          <div style="font-size:11px;color:var(--slate-400);">${esc(openChat.shopName)} &#8596; ${esc(openChat.creatorName)} · ${esc(openChat.city)}</div>
-        </div>
-        <span class="pill ${openChat.unlocked ? "pill-emerald" : "pill-amber"}">${openChat.unlocked ? "Unlocked" : "Locked"}</span>
-      </div>
+      <div class="brand-group">${LOGO_SVG}<div><h1 class="brand-title">Deal Chats</h1><div class="brand-subtitle">Admin-First Escrow threads</div></div></div>
     </div>
-    ${openChat.unlocked ? `
-      <div class="chat-banner unlocked">
-        <strong>&#128275; Direct Chat Unlocked · Verified Contacts</strong>
-        ${openChat.unlockedCreatorContact ? `<div style="margin-top:4px;color:var(--slate-900);">Creator: ${esc(openChat.unlockedCreatorContact)}</div>` : ""}
-        ${openChat.unlockedShopContact ? `<div style="color:var(--slate-900);">Shop: ${esc(openChat.unlockedShopContact)}</div>` : ""}
-      </div>
-    ` : `
-      <div class="chat-banner locked">
-        <strong>&#128274; ${openChat.unlockStatus === "pending_verification" ? `UTR Pending (${esc(openChat.utrNumber)})` : "Admin-First Chat Active · Direct Contact Locked"}</strong>
-        <div style="margin-top:4px;">Direct messaging unlocks after Admin verifies ₹${state.settings.unlockFee} UPI payment.</div>
-        <button class="btn btn-primary btn-sm" id="open-upi-btn" style="margin-top:8px;">
-          ${openChat.unlockStatus === "pending_verification" ? "View UPI QR / Update UTR" : `Unlock Direct Contact — ₹${state.settings.unlockFee}`}
-        </button>
-      </div>
-    `}
-    <div class="chat-messages">
-      ${openChat.messages.map((m) => {
-        const cls = m.role === "admin" ? "admin" : (m.role === state.role ? "mine" : "other");
-        return `
-          <div class="bubble ${cls}">
-            <div class="bubble-sender">${m.role === "admin" ? "&#10003; " : ""}${esc(m.sender)}</div>
-            <div>${esc(m.text)}</div>
-          </div>
-        `;
-      }).join("")}
-    </div>
-    <div class="chat-composer">
-      ${state.contactWarning ? `<div class="warning-banner" id="dismiss-warn">${esc(state.contactWarning)}</div>` : ""}
-      <div style="display:flex;gap:6px;margin-bottom:6px;align-items:center;">
-        <span style="font-size:11px;color:var(--slate-500);">Reply as:</span>
-        <button class="demo-chip ${!state.replyAsAdmin ? "active" : ""}" id="reply-user-btn">${state.role === "shop" ? "Shop" : "Creator"}</button>
-        <button class="demo-chip ${state.replyAsAdmin ? "active" : ""}" id="reply-admin-btn">Admin</button>
-      </div>
-      <div class="composer-row">
-        <input id="chat-input" class="input" style="border-radius:999px;" placeholder="${openChat.unlocked ? "Message directly..." : "Message Admin (no @handle or phone)..."}" />
-        <button class="send-btn" id="chat-send-btn" aria-label="Send">&#10148;</button>
-      </div>
-    </div>
-  `;
+    <div class="section">
+      ${state.chats.length === 0
+        ? `<div class="empty-card"><h3>No deal chats yet</h3><p style="margin:0;font-size:12.5px;">Tap Hire / Connect or Apply on a verified card to start.</p></div>`
+        : state.chats.map((c) => `
+          <div class="card" data-open-chat="${esc(c.id)}" style="cursor:pointer;">
+            <div style="display:flex;justify-content:space-between;gap:8px;">
+              <strong style="font-size:14.5px;">${esc(c.dealTitle)}</strong>
+              <span class="pill ${c.unlocked ? "pill-emerald" : c.unlockStatus === "pending_verification" ? "pill-amber" : "pill-slate"}">${c.unlocked ? "Unlocked" : c.unlockStatus === "pending_verification" ? "Proof Pending" : "Locked"}</span>
+            </div>
+            <div style="font-size:11.5px;color:var(--emerald-dark);margin-top:4px;">${esc(c.shopName)} ↔ ${esc(c.creatorName)} · ${esc(c.city)}</div>
+            <div style="font-size:12.5px;color:var(--slate-600);margin-top:6px;">${esc(c.lastMessage || "")}</div>
+          </div>`).join("")}
+    </div>`;
 }
 
 function renderAlerts() {
-  const alerts = state.notifications.filter((n) =>
-    n.targetCity === ALL_CITIES || state.selectedCity === ALL_CITIES || n.targetCity === state.selectedCity
-  );
+  const list = state.notifications.filter((n) => {
+    const cityOk = n.targetCity === ALL_CITIES || state.selectedCity === ALL_CITIES || n.targetCity === state.selectedCity;
+    const roleOk = isAdminUser() || n.targetRole === "all" || n.targetRole === state.activeRole;
+    return cityOk && roleOk;
+  });
   return `
     <div class="dark-header">
-      <h1 class="brand-title">City Alerts</h1>
-      <p class="brand-subtitle">FCM-ready broadcasts for ${esc(state.selectedCity)}</p>
+      <div class="brand-group">${LOGO_SVG}<div><h1 class="brand-title">City Alerts</h1><div class="brand-subtitle">Filtered for ${esc(state.selectedCity)}</div></div></div>
     </div>
-    <div class="content-pad">
-      ${alerts.length === 0 ? `<div class="empty-card"><h3>No alerts yet</h3><p>Admin city broadcasts appear here instantly.</p></div>` : alerts.map((n) => `
-        <div class="card">
-          <div class="card-body">
-            <div style="font-weight:700;font-size:15px;">&#128227; ${esc(n.title)}</div>
-            <p class="card-bio" style="margin-top:4px;">${esc(n.body)}</p>
-            <div class="pill-row">
-              <span class="pill pill-emerald">${esc(n.targetCity)}</span>
-              <span class="pill pill-slate">Topic: ${esc(n.fcmTopic)}</span>
-            </div>
-          </div>
-        </div>
-      `).join("")}
-    </div>
-  `;
+    <div class="section">
+      ${list.length === 0
+        ? `<div class="empty-card"><h3>No alerts yet</h3><p style="margin:0;font-size:12.5px;">Admin broadcasts appear here live.</p></div>`
+        : list.map((n) => `
+          <div class="card">
+            <strong style="font-size:14.5px;">${esc(n.title)}</strong>
+            <p class="card-bio" style="margin:6px 0;">${esc(n.body)}</p>
+            <div class="pill-row"><span class="pill pill-emerald">${esc(n.targetCity)}</span><span class="pill pill-slate">${esc(n.fcmTopic)}</span></div>
+          </div>`).join("")}
+    </div>`;
 }
 
 function renderProfile() {
-  const isCreator = state.role === "creator";
+  const isCreator = state.activeRole === "creator";
+  const p = isCreator ? state.myCreatorProfile : state.myShopProfile;
+  const c = state.myPrivateContact;
+  const name = isCreator ? (p?.displayName || state.account?.displayName || "") : (p?.shopName || state.account?.displayName || "");
   return `
     <div class="dark-header">
-      <h1 class="brand-title">${isCreator ? "Creator Profile" : "Shop / Brand Profile"}</h1>
-      <p class="brand-subtitle">Images auto-compress on-device (&#8804;110 KB WebP/JPEG)</p>
-      <div class="demo-chip-group" style="margin-top:10px;">
-        <button class="demo-chip ${!isCreator ? "active" : ""}" data-switch-role="shop">Shop Mode</button>
-        <button class="demo-chip ${isCreator ? "active" : ""}" data-switch-role="creator">Creator Mode</button>
-      </div>
-    </div>
-    <div class="content-pad">
-      <div class="card">
-        <div class="card-body">
-          <h3 style="margin:0 0 8px;font-size:15px;">${isCreator ? "Submit Creator Listing" : "Post Shop Campaign"}</h3>
-          <div class="field-group">
-            <label>Profile Photo (Auto-compressed on device)</label>
-            <input type="file" accept="image/*" id="avatar-file" class="input" />
-            ${state.profileDraft.avatarKb ? `<span style="font-size:11px;color:var(--emerald-deep);font-weight:600;">&#10003; Compressed to ${state.profileDraft.avatarKb} KB</span>` : ""}
-          </div>
-          <div class="field-group">
-            <label>${isCreator ? "Creator Name" : "Shop / Brand Name"}</label>
-            <input id="p-name" class="input" placeholder="${isCreator ? "e.g. Aryan Vlogs" : "e.g. Champaran Mart"}" />
-          </div>
-          <div class="form-grid-2">
-            <div class="field-group">
-              <label>City</label>
-              <select id="p-city" class="select">
-                ${activeCities().map((c) => `<option value="${esc(c.name)}">${esc(c.name)}</option>`).join("")}
-              </select>
-            </div>
-            <div class="field-group">
-              <label>Category</label>
-              <select id="p-cat" class="select">
-                ${activeCategories().map((c) => `<option value="${esc(c.name)}">${esc(c.name)}</option>`).join("")}
-              </select>
-            </div>
-          </div>
-          <div class="field-group">
-            <label>${isCreator ? "Short Bio" : "Campaign Title"}</label>
-            <input id="p-bio" class="input" placeholder="${isCreator ? "Reels, food & store openings" : "Grand Opening Reel Campaign"}" />
-          </div>
-          ${isCreator ? `
-            <div class="form-grid-2">
-              <div class="field-group"><label>Followers</label><input id="p-followers" type="number" class="input" value="12500" /></div>
-              <div class="field-group"><label>Avg Views</label><input id="p-views" type="number" class="input" value="4800" /></div>
-            </div>
-          ` : `
-            <div class="field-group"><label>Campaign Offer</label><input id="p-offer" class="input" value="1 Reel + 1 Story" /></div>
-          `}
-          <div class="field-group"><label>${isCreator ? "Starting Price (₹)" : "Budget (₹)"}</label><input id="p-price" type="number" class="input" value="${isCreator ? "500" : "800"}" /></div>
-          <div class="privacy-strip" style="margin-top:14px;">&#128274; Private Vault — Phone &amp; social link are visible ONLY inside Admin Panel.</div>
-          <div class="field-group"><label>Private Phone / WhatsApp</label><input id="p-phone" class="input" placeholder="+91 98XXXXXXXX" /></div>
-          <div class="field-group"><label>Private Instagram / YouTube URL</label><input id="p-social" class="input" placeholder="https://instagram.com/yourhandle" /></div>
-          ${isCreator ? `
-            <div class="field-group">
-              <label>Views Screenshot Proof (Auto-compressed)</label>
-              <input type="file" accept="image/*" id="proof-file" class="input" />
-              ${state.profileDraft.proofKb ? `<span style="font-size:11px;color:var(--emerald-deep);font-weight:600;">&#10003; Proof compressed to ${state.profileDraft.proofKb} KB</span>` : ""}
-            </div>
-          ` : ""}
-          <button class="btn btn-primary" id="save-profile-btn" style="margin-top:14px;">Submit for Admin Green Tick</button>
+      <div class="brand-group">
+        ${LOGO_SVG}
+        <div>
+          <h1 class="brand-title">${isCreator ? "Creator Profile" : "Shop / Brand Profile"}</h1>
+          <div class="brand-subtitle">${esc(state.authUser?.email || "")}</div>
         </div>
       </div>
-      <button class="btn btn-danger-outline" id="reset-demo-btn">Reset Demo Data &amp; Back to Welcome</button>
     </div>
-  `;
+    <div class="section">
+      <div class="card">
+        <label class="field-label">Upload Photo (Optional · Auto 80–120 KB)</label>
+        <input id="prof-avatar" type="file" accept="image/*" class="field-input"/>
+        <label class="field-label">${isCreator ? "Creator Name" : "Shop / Brand Name"}</label>
+        <input id="prof-name" class="field-input" value="${esc(name)}"/>
+        <label class="field-label">City</label>
+        <select id="prof-city" class="field-select">
+          ${activeCities().map((ci) => `<option value="${esc(ci.name)}" ${p?.city === ci.name ? "selected" : ""}>${esc(ci.name)}</option>`).join("")}
+        </select>
+        <label class="field-label">Category</label>
+        <select id="prof-cat" class="field-select">
+          ${activeCategories().map((ca) => `<option value="${esc(ca.name)}" ${p?.category === ca.name ? "selected" : ""}>${esc(ca.name)}</option>`).join("")}
+        </select>
+        <label class="field-label">${isCreator ? "Short Bio" : "Campaign Title"}</label>
+        <input id="prof-title" class="field-input" value="${esc(isCreator ? (p?.bio || "") : (p?.campaignTitle || ""))}"/>
+        ${isCreator ? `
+          <div class="row-2">
+            <div><label class="field-label">Followers</label><input id="prof-followers" class="field-input" type="number" value="${esc(p?.followersCount || "")}"/></div>
+            <div><label class="field-label">Avg Views</label><input id="prof-views" class="field-input" type="number" value="${esc(p?.avgViewsCount || "")}"/></div>
+          </div>` : `
+          <label class="field-label">Deliverables</label>
+          <input id="prof-offer" class="field-input" value="${esc(p?.campaignOffer || "1 Reel + 1 Story")}"/>`}
+        <label class="field-label">${isCreator ? "Starting Rate (₹)" : "Budget (₹)"}</label>
+        <input id="prof-price" class="field-input" type="number" value="${esc(isCreator ? (p?.startingPrice || 500) : (p?.budgetAmount || 800))}"/>
+        <div class="switch-row">
+          <span>${isCreator ? "Barter Accepted" : "Free Product Barter Offer"}</span>
+          <input id="prof-barter" type="checkbox" ${((isCreator ? p?.barterAccepted : p?.barterOffer) ? "checked" : "")}/>
+        </div>
+        <label class="field-label">Private Phone / WhatsApp (Admin Only)</label>
+        <input id="prof-phone" class="field-input" value="${esc(c?.phone || "")}"/>
+        <label class="field-label">Instagram / YouTube URL (Admin Only)</label>
+        <input id="prof-url" class="field-input" value="${esc(c?.socialUrl || "")}"/>
+        <button class="btn btn-emerald btn-block" id="save-profile-btn" style="margin-top:14px;">Submit for Green Tick Verification</button>
+      </div>
+      <button class="btn btn-danger-outline btn-block" id="signout-btn">Sign Out</button>
+    </div>`;
 }
 
 function renderAdmin() {
-  const tabs = [
-    ["approvals", `Approvals (${state.creators.filter((c) => c.approvalStatus === "pending").length + state.shops.filter((s) => s.approvalStatus === "pending").length})`],
-    ["cities", "Cities & Tags"],
-    ["unlocks", `Unlocks (${state.unlockRequests.filter((u) => u.status === "pending").length})`],
-    ["broadcast", "Chats & Push"],
-    ["settings", "Settings"]
-  ];
-
+  if (!isAdminUser()) return "";
+  const counts = pendingCount();
+  const tabs = [`Approvals (${counts.pC + counts.pS})`, "Cities & Tags", `Unlocks (${counts.pU})`, "Chats & Push", "Settings"];
   let body = "";
-  if (state.adminTab === "approvals") {
+
+  if (state.adminTab === 0) {
     body = `
-      <h3 style="margin:0;font-size:15px;">Creators (${state.creators.length})</h3>
+      <h3 style="margin:4px 0 8px;">Creators (${state.creators.length})</h3>
       ${state.creators.map((c) => {
-        const contact = state.privateContacts[c.userId] || {};
-        return `
-          <div class="card"><div class="card-body">
-            <div class="header-row">
-              <div>
-                <strong>${esc(c.displayName)}</strong>
-                <div style="font-size:11.5px;color:var(--slate-500);">${esc(c.city)} · ${esc(c.category)} · ${esc(c.followersLabel)} / ${esc(c.avgViewsLabel)}</div>
-              </div>
-              <span class="${c.approved ? "verified-badge" : "pill " + (c.approvalStatus === "rejected" ? "pill-rose" : "pill-amber")}">
-                ${c.approved ? "&#10003; Approved" : esc(c.approvalStatus.toUpperCase())}
-              </span>
-            </div>
-            <div class="vault-box">
-              <div>&#128222; ${esc(contact.phone || "No phone")}</div>
-              <div>&#128279; ${esc(contact.socialUrl || "No link")}</div>
-              ${contact.proofData ? `<img src="${esc(contact.proofData)}" alt="Views proof" />` : ""}
-            </div>
-            <div class="btn-row">
-              <button class="btn btn-primary btn-sm" data-approve-creator="${esc(c.id)}">Approve &#10003;</button>
-              <button class="btn btn-danger-outline btn-sm" data-reject-creator="${esc(c.id)}">Reject</button>
-            </div>
-          </div></div>
-        `;
+        const priv = state.adminPrivateContacts[c.userId];
+        return `<div class="card">
+          <div style="display:flex;justify-content:space-between;gap:8px;">
+            <div><strong>${esc(c.displayName)}</strong><div style="font-size:11.5px;color:var(--slate-500);">${esc(c.city)} · ${esc(c.category)} · ${esc(c.followersLabel)}</div></div>
+            ${c.approved ? VERIFIED_BADGE_HTML() : `<span class="pill pill-amber">${esc(c.approvalStatus)}</span>`}
+          </div>
+          ${priv ? `<div style="font-size:11.5px;color:var(--slate-600);margin-top:6px;">📞 ${esc(priv.phone)} · 🔗 ${esc(priv.socialUrl)}</div>` : ""}
+          <div class="row-2" style="margin-top:10px;">
+            <button class="btn btn-emerald btn-sm" data-adm-cr="${esc(c.id)}" data-ok="1">Approve ✓</button>
+            <button class="btn btn-danger-outline btn-sm" data-adm-cr="${esc(c.id)}" data-ok="0">Reject</button>
+          </div>
+        </div>`;
       }).join("")}
-      <h3 style="margin:6px 0 0;font-size:15px;">Shops (${state.shops.length})</h3>
-      ${state.shops.map((s) => {
-        const contact = state.privateContacts[s.userId] || {};
-        return `
-          <div class="card"><div class="card-body">
-            <div class="header-row">
-              <div>
-                <strong>${esc(s.shopName)}</strong>
-                <div style="font-size:11.5px;color:var(--slate-500);">${esc(s.campaignTitle)} · ${esc(s.city)} · ${esc(s.budgetLabel)}</div>
-              </div>
-              <span class="${s.approved ? "verified-badge" : "pill pill-amber"}">${s.approved ? "&#10003; Approved" : esc(s.approvalStatus.toUpperCase())}</span>
-            </div>
-            <div class="vault-box">&#128222; ${esc(contact.phone || "No phone")} · ${esc(contact.socialUrl || "")}</div>
-            <div class="btn-row">
-              <button class="btn btn-primary btn-sm" data-approve-shop="${esc(s.id)}">Approve &#10003;</button>
-              <button class="btn btn-danger-outline btn-sm" data-reject-shop="${esc(s.id)}">Reject</button>
-            </div>
-          </div></div>
-        `;
-      }).join("")}
-    `;
-  } else if (state.adminTab === "cities") {
+      <h3 style="margin:12px 0 8px;">Shops (${state.shops.length})</h3>
+      ${state.shops.map((s) => `
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;gap:8px;">
+            <div><strong>${esc(s.shopName)}</strong><div style="font-size:11.5px;color:var(--slate-500);">${esc(s.campaignTitle)} · ${esc(s.city)}</div></div>
+            ${s.approved ? VERIFIED_BADGE_HTML() : `<span class="pill pill-amber">${esc(s.approvalStatus)}</span>`}
+          </div>
+          <div class="row-2" style="margin-top:10px;">
+            <button class="btn btn-emerald btn-sm" data-adm-sh="${esc(s.id)}" data-ok="1">Approve ✓</button>
+            <button class="btn btn-danger-outline btn-sm" data-adm-sh="${esc(s.id)}" data-ok="0">Reject</button>
+          </div>
+        </div>`).join("")}`;
+  } else if (state.adminTab === 1) {
     body = `
-      <h3 style="margin:0;font-size:15px;">Unlimited Cities</h3>
-      <div class="composer-row">
-        <input id="new-city-input" class="input" placeholder="Add city (e.g. Muzaffarpur)" />
-        <button class="btn btn-primary btn-sm" id="add-city-btn" style="width:auto;padding:0 16px;">+ Add</button>
+      <div class="card">
+        <strong>Unlimited Cities</strong>
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <input id="new-city-input" class="field-input" placeholder="e.g. Muzaffarpur"/>
+          <button class="btn btn-emerald btn-sm" id="add-city-btn">Add</button>
+        </div>
       </div>
       ${state.cities.map((c) => `
-        <div class="list-item-row">
-          <div><strong>${esc(c.name)}</strong><div style="font-size:11px;color:${c.active ? "var(--emerald-dark)" : "var(--slate-500)"};">${c.active ? "Active in picker" : "Hidden"}</div></div>
-          <div style="display:flex;align-items:center;gap:8px;">
-            <button class="switch ${c.active ? "on" : ""}" data-toggle-city="${esc(c.id)}" aria-label="Toggle ${esc(c.name)}"></button>
-            <button class="icon-btn" data-del-city="${esc(c.id)}" aria-label="Delete">&#128465;</button>
+        <div class="card" style="display:flex;justify-content:space-between;align-items:center;padding:12px;">
+          <span><strong>${esc(c.name)}</strong> · ${c.active ? "Active" : "Hidden"}</span>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-outline btn-sm" data-toggle-city="${esc(c.id)}">${c.active ? "Hide" : "Show"}</button>
+            <button class="btn btn-danger-outline btn-sm" data-del-city="${esc(c.id)}">Del</button>
           </div>
+        </div>`).join("")}
+      <div class="card" style="margin-top:12px;">
+        <strong>Categories</strong>
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <input id="new-cat-input" class="field-input" placeholder="e.g. Fitness"/>
+          <button class="btn btn-slate btn-sm" id="add-cat-btn">Add</button>
         </div>
-      `).join("")}
-      <h3 style="margin:8px 0 0;font-size:15px;">Categories</h3>
-      <div class="composer-row">
-        <input id="new-cat-input" class="input" placeholder="Add category (e.g. Fitness)" />
-        <button class="btn btn-dark btn-sm" id="add-cat-btn" style="width:auto;padding:0 16px;">+ Add</button>
       </div>
       ${state.categories.map((c) => `
-        <div class="list-item-row">
-          <div><strong>${esc(c.name)}</strong><div style="font-size:11px;color:${c.active ? "var(--emerald-dark)" : "var(--slate-500)"};">${c.active ? "Active chip" : "Hidden"}</div></div>
-          <div style="display:flex;align-items:center;gap:8px;">
-            <button class="switch ${c.active ? "on" : ""}" data-toggle-cat="${esc(c.id)}" aria-label="Toggle ${esc(c.name)}"></button>
-            <button class="icon-btn" data-del-cat="${esc(c.id)}" aria-label="Delete">&#128465;</button>
-          </div>
-        </div>
-      `).join("")}
-    `;
-  } else if (state.adminTab === "unlocks") {
+        <div class="card" style="display:flex;justify-content:space-between;align-items:center;padding:12px;">
+          <span><strong>${esc(c.name)}</strong></span>
+          <button class="btn btn-danger-outline btn-sm" data-del-cat="${esc(c.id)}">Del</button>
+        </div>`).join("")}`;
+  } else if (state.adminTab === 2) {
     body = `
-      <h3 style="margin:0;font-size:15px;">UTR Payment Unlock Requests</h3>
-      ${state.unlockRequests.map((r) => `
-        <div class="card"><div class="card-body">
-          <div class="header-row">
-            <strong>${esc(r.requesterName)} &#8594; ${esc(r.targetName)}</strong>
-            <span class="pill ${r.status === "approved" ? "pill-emerald" : r.status === "rejected" ? "pill-rose" : "pill-amber"}">${esc(r.status.toUpperCase())}</span>
-          </div>
-          <div style="font-size:12px;color:var(--slate-600);margin-top:4px;">UTR: <strong>${esc(r.utrNumber)}</strong> · ₹${r.amount} · ${esc(r.city)}</div>
-          <div class="btn-row">
-            <button class="btn btn-primary btn-sm" data-unlock-req="${esc(r.id)}" data-unlock-val="1">Unlock Chat &#128275;</button>
-            <button class="btn btn-outline btn-sm" data-unlock-req="${esc(r.id)}" data-unlock-val="0">Lock &#128274;</button>
-          </div>
-        </div></div>
-      `).join("")}
-      <h3 style="margin:6px 0 0;font-size:15px;">All Deal Threads</h3>
-      ${state.chats.map((ch) => `
-        <div class="list-item-row">
-          <div style="min-width:0;">
-            <strong style="font-size:13px;">${esc(ch.dealTitle)}</strong>
-            <div style="font-size:11px;color:${ch.unlocked ? "var(--emerald-dark)" : "var(--slate-500)"};">${ch.unlocked ? "Direct Chat Unlocked" : "Locked (Admin-First)"}</div>
-          </div>
-          <button class="switch ${ch.unlocked ? "on" : ""}" data-toggle-chat="${esc(ch.id)}" aria-label="Toggle lock"></button>
-        </div>
-      `).join("")}
-    `;
-  } else if (state.adminTab === "broadcast") {
+      ${state.unlockRequests.length === 0 ? `<div class="empty-card"><h3>No unlock requests yet</h3></div>` :
+        state.unlockRequests.map((r) => `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;gap:8px;">
+              <strong>${esc(r.requesterName)} → ${esc(r.targetName)}</strong>
+              <span class="pill ${r.status === "approved" ? "pill-emerald" : r.status === "rejected" ? "pill-rose" : "pill-amber"}">${esc(r.status)}</span>
+            </div>
+            <div style="font-size:12px;color:var(--slate-600);margin-top:4px;">₹${esc(r.amount)} · ${esc(r.city)} · Proof: ${esc((r.proofType || "utr").toUpperCase())}${r.utrNumber ? ` · UTR: ${esc(r.utrNumber)}` : ""}</div>
+            ${r.screenshotBase64 ? `<img class="proof-preview-img" src="${esc(r.screenshotBase64)}" alt="Payment proof"/>` : ""}
+            <button class="btn btn-emerald btn-block" style="margin-top:10px;min-height:46px;" data-adm-unlock="${esc(r.chatId)}" data-req="${esc(r.id)}" data-val="1">Approve &amp; Unlock Direct Chat</button>
+            <button class="btn btn-danger-outline btn-block" style="margin-top:6px;min-height:44px;" data-adm-unlock="${esc(r.chatId)}" data-req="${esc(r.id)}" data-val="0">Reject / Keep Locked</button>
+          </div>`).join("")}`;
+  } else if (state.adminTab === 3) {
     body = `
-      <div class="card"><div class="card-body">
-        <h3 style="margin:0 0 6px;font-size:15px;">&#128227; City-Wise Broadcast (FCM-Ready)</h3>
-        <div class="field-group"><label>Title</label><input id="bc-title" class="input" placeholder="New campaign in Bettiah!" /></div>
-        <div class="field-group"><label>Message</label><textarea id="bc-body" class="textarea" placeholder="2 stores are hiring reels creators this week."></textarea></div>
-        <div class="form-grid-2">
-          <div class="field-group">
-            <label>City Topic</label>
-            <select id="bc-city" class="select">
-              <option value="${ALL_CITIES}">${ALL_CITIES}</option>
-              ${activeCities().map((c) => `<option value="${esc(c.name)}">${esc(c.name)}</option>`).join("")}
-            </select>
-          </div>
-          <div class="field-group">
-            <label>Audience</label>
-            <select id="bc-role" class="select">
-              <option value="all">All Users</option>
-              <option value="creator">Creators</option>
-              <option value="shop">Shops</option>
-            </select>
-          </div>
-        </div>
-        <button class="btn btn-primary" id="bc-send-btn" style="margin-top:12px;">Send Broadcast</button>
-      </div></div>
-      <h3 style="margin:6px 0 0;font-size:15px;">Active Chats (Tap to Reply)</h3>
-      ${state.chats.map((ch) => `
-        <div class="list-item-row" style="cursor:pointer;" data-open-chat="${esc(ch.id)}">
-          <div><strong style="font-size:13px;">${esc(ch.dealTitle)}</strong><div style="font-size:11px;color:var(--slate-500);">${esc(ch.shopName)} &#8596; ${esc(ch.creatorName)}</div></div>
-          <span class="pill ${ch.unlocked ? "pill-emerald" : "pill-amber"}">${ch.unlocked ? "Unlocked" : "Locked"}</span>
-        </div>
-      `).join("")}
-    `;
+      <div class="card">
+        <strong>Broadcast Notification</strong>
+        <input id="bc-title" class="field-input" style="margin-top:8px;" placeholder="Alert title"/>
+        <input id="bc-body" class="field-input" style="margin-top:8px;" placeholder="Message"/>
+        <select id="bc-city" class="field-select" style="margin-top:8px;">
+          <option value="${ALL_CITIES}">All Cities</option>
+          ${activeCities().map((c) => `<option value="${esc(c.name)}">${esc(c.name)}</option>`).join("")}
+        </select>
+        <button class="btn btn-emerald btn-block" id="bc-send-btn" style="margin-top:10px;">Send Broadcast</button>
+      </div>
+      ${state.chats.map((c) => `<div class="card" data-open-chat="${esc(c.id)}" style="cursor:pointer;"><strong>${esc(c.dealTitle)}</strong><div style="font-size:11.5px;color:var(--slate-500);">${c.unlocked ? "Unlocked" : "Locked"}</div></div>`).join("")}`;
   } else {
     body = `
-      <div class="card"><div class="card-body">
-        <h3 style="margin:0 0 8px;font-size:15px;">Dynamic App Settings</h3>
-        <div class="demo-chip-group" style="margin-bottom:8px;">
-          ${[49, 99, 149].map((f) => `<button class="demo-chip ${state.settings.unlockFee === f ? "active" : ""}" data-fee-preset="${f}">₹${f}</button>`).join("")}
-        </div>
-        <div class="field-group"><label>Direct Contact Unlock Fee (₹)</label><input id="set-fee" type="number" class="input" value="${state.settings.unlockFee}" /></div>
-        <div class="field-group"><label>Admin UPI ID</label><input id="set-upi" class="input" value="${esc(state.settings.adminUpiId)}" /></div>
-        <div class="field-group"><label>Escrow Payee Name</label><input id="set-name" class="input" value="${esc(state.settings.adminDisplayName)}" /></div>
-        <div class="field-group"><label>Refund Policy Subtitle</label><textarea id="set-policy" class="textarea">${esc(state.settings.refundPolicyText)}</textarea></div>
-        <div class="switch-row">
-          <div><strong style="font-size:13px;">FCM Push Hook Enabled</strong><div style="font-size:11px;color:var(--slate-500);">Links broadcasts to city_* FCM topics</div></div>
-          <button class="switch ${state.settings.fcmEnabled ? "on" : ""}" id="set-fcm-switch"></button>
-        </div>
-        <button class="btn btn-primary" id="save-settings-btn" style="margin-top:10px;">Save App Settings</button>
-      </div></div>
-    `;
+      <div class="card">
+        <strong>Live settings/app</strong>
+        <label class="field-label">Unlock Fee (₹)</label>
+        <input id="set-fee" class="field-input" type="number" value="${esc(state.settings.unlockFee)}"/>
+        <label class="field-label">Admin UPI ID</label>
+        <input id="set-upi" class="field-input" value="${esc(state.settings.upiId)}"/>
+        <label class="field-label">Payee Display Name</label>
+        <input id="set-name" class="field-input" value="${esc(state.settings.adminDisplayName)}"/>
+        <label class="field-label">Trust Micro-copy</label>
+        <input id="set-policy" class="field-input" value="${esc(state.settings.refundPolicyText)}"/>
+        <label class="field-label">Upload Admin UPI QR Code Image</label>
+        <input id="set-qr-file" type="file" accept="image/*" class="field-input"/>
+        ${state.settings.qrCodeBase64 ? `<img class="qr-image" style="margin-top:10px;" src="${esc(state.settings.qrCodeBase64)}" alt="QR Code"/>` : ""}
+        <button class="btn btn-emerald btn-block" id="save-settings-btn" style="margin-top:12px;">Save settings/app</button>
+      </div>`;
   }
 
   return `
-    <div class="dark-header">
-      <h1 class="brand-title">Admin Dashboard</h1>
-      <p class="brand-subtitle">Full live control · Green Tick, Cities, Unlocks &amp; Settings</p>
-    </div>
-    <div class="admin-tabs">
-      ${tabs.map(([key, label]) => `<button class="admin-tab ${state.adminTab === key ? "active" : ""}" data-admin-tab="${key}">${esc(label)}</button>`).join("")}
-    </div>
-    <div class="content-pad">${body}</div>
-  `;
+    <div class="dark-header"><div class="brand-group">${LOGO_SVG}<div><h1 class="brand-title">Admin Dashboard</h1><div class="brand-subtitle">Verified role === "admin"</div></div></div></div>
+    <div class="admin-tabs">${tabs.map((t, i) => `<button class="admin-tab ${state.adminTab === i ? "active" : ""}" data-adm-tab="${i}">${esc(t)}</button>`).join("")}</div>
+    <div class="section">${body}</div>`;
 }
 
 function renderBottomNav() {
-  const p = pendingCount();
+  const counts = pendingCount();
   const items = [
-    ["feed", "Explore", "&#129517;"],
-    ["chats", "Chats", "&#128172;"],
-    ["alerts", "Alerts", "&#128276;"],
-    ["profile", "Profile", "&#128100;"],
-    ["admin", "Admin", "&#128737;"]
+    ["feed", "Explore", "🧭"],
+    ["chats", "Chats", "💬"],
+    ["alerts", "Alerts", "🔔"],
+    ["profile", "Profile", "👤"]
   ];
+  if (isAdminUser()) items.push(["admin", "Admin", "🛡️"]);
   return `
     <nav class="bottom-nav">
-      ${items.map(([tab, label, icon]) => `
-        <button class="nav-btn ${state.activeTab === tab ? "active" : ""}" data-nav="${tab}">
+      ${items.map(([id, label, icon]) => `
+        <button class="nav-item ${state.activeTab === id ? "active" : ""}" data-tab="${id}">
           <span class="nav-icon">${icon}</span>
           <span>${label}</span>
-          ${tab === "admin" && p > 0 ? `<span class="nav-badge">${p}</span>` : ""}
-        </button>
-      `).join("")}
-    </nav>
-  `;
+          ${id === "admin" && counts.total > 0 ? `<span class="nav-badge">${counts.total}</span>` : ""}
+        </button>`).join("")}
+    </nav>`;
 }
 
 function render() {
-  const app = document.getElementById("app");
-  if (!state.entered) {
-    app.innerHTML = renderWelcome();
+  const appEl = document.getElementById("app");
+  if (!appEl) return;
+  if (!state.authUser) {
+    appEl.innerHTML = renderWelcome();
     bindWelcome();
     return;
   }
-
+  if (!state.roleSelected) {
+    appEl.innerHTML = renderRolePicker();
+    bindRolePicker();
+    return;
+  }
   let view = "";
   if (state.activeTab === "feed") view = renderFeed();
   else if (state.activeTab === "chats") view = renderChats();
   else if (state.activeTab === "alerts") view = renderAlerts();
   else if (state.activeTab === "profile") view = renderProfile();
-  else view = renderAdmin();
+  else if (state.activeTab === "admin" && isAdminUser()) view = renderAdmin();
+  else view = renderFeed();
 
-  app.innerHTML = view + renderBottomNav();
+  appEl.innerHTML = `<main style="flex:1;padding-bottom:${state.openChatId ? "0" : "76px"};">${view}</main>${state.openChatId ? "" : renderBottomNav()}`;
   bindMain();
 }
 
 function bindWelcome() {
-  document.getElementById("enter-shop-btn").addEventListener("click", () => {
-    state.entered = true;
-    state.role = "shop";
-    state.activeTab = "feed";
-    saveState();
-    render();
-  });
-  document.getElementById("enter-creator-btn").addEventListener("click", () => {
-    state.entered = true;
-    state.role = "creator";
-    state.activeTab = "feed";
-    saveState();
-    render();
-  });
-  document.getElementById("enter-admin-btn").addEventListener("click", () => {
-    state.entered = true;
-    state.activeTab = "admin";
-    saveState();
-    render();
-  });
+  const btn = document.getElementById("google-signin-btn");
+  if (btn && fb) {
+    btn.addEventListener("click", async () => {
+      try {
+        const provider = new fb.authMod.GoogleAuthProvider();
+        await fb.authMod.signInWithPopup(fb.auth, provider);
+      } catch (err) {
+        showToast(err.message || "Sign-in cancelled");
+      }
+    });
+  }
 }
 
+function bindRolePicker() {
+  const saveRole = async (role) => {
+    const { doc, setDoc, serverTimestamp } = fb.fsMod;
+    try {
+      await setDoc(doc(fb.db, "users", state.authUser.uid), {
+        userId: state.authUser.uid,
+        displayName: state.authUser.displayName || "CityCollab User",
+        role,
+        selectedCity: activeCities()[0]?.name || "Bettiah",
+        fcmTokenReady: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+    } catch (err) { showToast(err.message || "Failed to save role"); }
+  };
+  document.getElementById("pick-shop-btn")?.addEventListener("click", () => saveRole("shop"));
+  document.getElementById("pick-creator-btn")?.addEventListener("click", () => saveRole("creator"));
+}
+
+let pendingAvatarData = "";
+let pendingQrData = null;
+
 function bindMain() {
-  document.querySelectorAll("[data-nav]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.activeTab = btn.getAttribute("data-nav");
+  document.querySelectorAll("[data-tab]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const tab = b.getAttribute("data-tab");
+      if (tab === "admin" && !isAdminUser()) return;
+      state.activeTab = tab;
       state.openChatId = null;
-      state.contactWarning = null;
-      saveState();
-      render();
-      window.scrollTo(0, 0);
-    });
-  });
-
-  document.querySelectorAll("[data-switch-role]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.role = btn.getAttribute("data-switch-role");
-      state.selectedCategory = ALL_CATEGORIES;
-      state.searchQuery = "";
-      saveState();
-      showToast(`Switched to ${state.role === "shop" ? "Shop" : "Creator"} feed`);
       render();
     });
   });
 
-  const cityBtn = document.getElementById("city-picker-btn");
-  if (cityBtn) cityBtn.addEventListener("click", openCityPicker);
-
-  const search = document.getElementById("feed-search");
-  if (search) {
-    search.addEventListener("input", (e) => {
-      state.searchQuery = e.target.value;
-      render();
-      const el = document.getElementById("feed-search");
-      if (el) {
-        el.focus();
-        el.setSelectionRange(el.value.length, el.value.length);
-      }
-    });
-  }
-  const clearSearch = document.getElementById("search-clear-btn");
-  if (clearSearch) {
-    clearSearch.addEventListener("click", () => {
-      state.searchQuery = "";
-      render();
-    });
-  }
-
-  document.querySelectorAll("[data-cat]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.selectedCategory = btn.getAttribute("data-cat");
-      saveState();
-      render();
-    });
+  document.getElementById("open-city-picker")?.addEventListener("click", openCityPicker);
+  document.getElementById("feed-search")?.addEventListener("input", (e) => {
+    state.searchQuery = e.target.value;
+    render();
+    const el = document.getElementById("feed-search");
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  });
+  document.querySelectorAll("[data-cat]").forEach((b) => {
+    b.addEventListener("click", () => { state.selectedCategory = b.getAttribute("data-cat"); render(); });
   });
 
-  document.querySelectorAll("[data-hire]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const creator = state.creators.find((c) => c.id === btn.getAttribute("data-hire"));
-      if (!creator) return;
-      let chat = state.chats.find((ch) => ch.creatorUserId === creator.userId && ch.shopUserId === "demo_shop");
-      if (!chat) {
-        chat = {
-          id: "chat_" + Date.now(),
+  document.querySelectorAll("[data-hire]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const creator = state.creators.find((c) => c.id === b.getAttribute("data-hire"));
+      if (!creator || !fb) return;
+      const chatId = slugId(`deal_${state.authUser.uid.slice(0, 18)}_${creator.userId.slice(0, 18)}`);
+      const { doc, getDoc, setDoc, serverTimestamp } = fb.fsMod;
+      const ref = doc(fb.db, "chats", chatId);
+      if (!(await getDoc(ref)).exists()) {
+        await setDoc(ref, {
           creatorUserId: creator.userId,
-          shopUserId: "demo_shop",
+          shopUserId: state.authUser.uid,
           creatorName: creator.displayName,
-          shopName: "Demo Fashion Store",
+          shopName: state.account?.displayName || state.authUser.displayName || "Shop",
+          creatorProfileId: creator.id,
+          initiatorUserId: state.authUser.uid,
+          initiatorRole: "shop",
           city: creator.city,
           dealTitle: `Hire ${creator.displayName} · ${creator.category}`,
+          participantUids: [state.authUser.uid, creator.userId],
           unlocked: false,
           unlockStatus: "locked",
-          utrNumber: "",
-          unlockedCreatorContact: "",
-          unlockedShopContact: "",
-          lastMessage: "Admin-First thread started.",
-          messages: [
-            { id: "m_" + Date.now(), role: "admin", sender: "CityCollab Admin", text: `Escrow chat started for ${creator.displayName}. Pay ₹${state.settings.unlockFee} UPI & submit UTR to unlock direct contact.` }
-          ]
-        };
-        state.chats.unshift(chat);
+          unlockFee: Number(state.settings.unlockFee || DEFAULT_SETTINGS.unlockFee),
+          lastMessage: "Deal chat started with CityCollab Admin.",
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
       }
-      state.activeTab = "chats";
-      state.openChatId = chat.id;
-      saveState();
-      render();
+      openChatThread(chatId);
     });
   });
 
-  document.querySelectorAll("[data-apply]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const shop = state.shops.find((s) => s.id === btn.getAttribute("data-apply"));
-      if (!shop) return;
-      let chat = state.chats.find((ch) => ch.shopUserId === shop.userId && ch.creatorUserId === "demo_creator");
-      if (!chat) {
-        chat = {
-          id: "chat_" + Date.now(),
-          creatorUserId: "demo_creator",
+  document.querySelectorAll("[data-apply]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const shop = state.shops.find((s) => s.id === b.getAttribute("data-apply"));
+      if (!shop || !fb) return;
+      const chatId = slugId(`deal_${shop.userId.slice(0, 18)}_${state.authUser.uid.slice(0, 18)}`);
+      const { doc, getDoc, setDoc, serverTimestamp } = fb.fsMod;
+      const ref = doc(fb.db, "chats", chatId);
+      if (!(await getDoc(ref)).exists()) {
+        await setDoc(ref, {
+          creatorUserId: state.authUser.uid,
           shopUserId: shop.userId,
-          creatorName: "Demo Creator",
+          creatorName: state.account?.displayName || state.authUser.displayName || "Creator",
           shopName: shop.shopName,
+          shopProfileId: shop.id,
+          initiatorUserId: state.authUser.uid,
+          initiatorRole: "creator",
           city: shop.city,
           dealTitle: `Apply: ${shop.campaignTitle}`,
+          participantUids: [shop.userId, state.authUser.uid],
           unlocked: false,
           unlockStatus: "locked",
-          utrNumber: "",
-          unlockedCreatorContact: "",
-          unlockedShopContact: "",
-          lastMessage: "Applied via Admin-First chat.",
-          messages: [
-            { id: "m_" + Date.now(), role: "admin", sender: "CityCollab Admin", text: `Application opened for ${shop.shopName}. Admin will coordinate this deal.` }
-          ]
-        };
-        state.chats.unshift(chat);
+          unlockFee: Number(state.settings.unlockFee || DEFAULT_SETTINGS.unlockFee),
+          lastMessage: "Applied via Admin-First Escrow chat.",
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
       }
-      state.activeTab = "chats";
-      state.openChatId = chat.id;
-      saveState();
-      render();
+      openChatThread(chatId);
     });
   });
 
   document.querySelectorAll("[data-open-chat]").forEach((el) => {
-    el.addEventListener("click", () => {
-      state.activeTab = "chats";
-      state.openChatId = el.getAttribute("data-open-chat");
-      state.contactWarning = null;
-      saveState();
-      render();
-    });
+    el.addEventListener("click", () => openChatThread(el.getAttribute("data-open-chat")));
   });
-
-  const backBtn = document.getElementById("chat-back-btn");
-  if (backBtn) {
-    backBtn.addEventListener("click", () => {
-      state.openChatId = null;
-      state.contactWarning = null;
-      saveState();
-      render();
-    });
-  }
-
-  const openUpi = document.getElementById("open-upi-btn");
-  if (openUpi) {
-    openUpi.addEventListener("click", () => {
-      const chat = state.chats.find((c) => c.id === state.openChatId);
-      if (chat) openPaymentModal(chat);
-    });
-  }
-
-  const replyUser = document.getElementById("reply-user-btn");
-  const replyAdmin = document.getElementById("reply-admin-btn");
-  if (replyUser) replyUser.addEventListener("click", () => { state.replyAsAdmin = false; render(); });
-  if (replyAdmin) replyAdmin.addEventListener("click", () => { state.replyAsAdmin = true; render(); });
-
-  const dismissWarn = document.getElementById("dismiss-warn");
-  if (dismissWarn) dismissWarn.addEventListener("click", () => { state.contactWarning = null; render(); });
-
-  const sendBtn = document.getElementById("chat-send-btn");
-  if (sendBtn) {
-    const sendHandler = () => {
-      const chat = state.chats.find((c) => c.id === state.openChatId);
-      const input = document.getElementById("chat-input");
-      const text = input ? input.value.trim() : "";
-      if (!chat || !text) return;
-      if (!chat.unlocked && !state.replyAsAdmin) {
-        const leak = inspectContactLeak(text);
-        if (leak) {
-          state.contactWarning = `Blocked: ${leak}. Do not share @username or 10-digit phone numbers while chat is locked.`;
-          render();
-          return;
-        }
-      }
-      state.contactWarning = null;
-      const role = state.replyAsAdmin ? "admin" : state.role;
-      const sender = state.replyAsAdmin ? "CityCollab Admin" : (state.role === "shop" ? chat.shopName : chat.creatorName);
-      chat.messages.push({ id: "m_" + Date.now(), role, sender, text });
-      chat.lastMessage = text;
-      saveState();
-      render();
-      window.scrollTo(0, document.body.scrollHeight);
-    };
-    sendBtn.addEventListener("click", sendHandler);
-    const inputEl = document.getElementById("chat-input");
-    if (inputEl) inputEl.addEventListener("keydown", (e) => { if (e.key === "Enter") sendHandler(); });
-  }
-
-  // Profile file compression
-  const avatarFile = document.getElementById("avatar-file");
-  if (avatarFile) {
-    avatarFile.addEventListener("change", async (e) => {
-      const f = e.target.files[0];
-      if (!f) return;
-      try {
-        const out = await compressImageFile(f);
-        state.profileDraft.avatarData = out.dataUrl;
-        state.profileDraft.avatarKb = out.kb;
-        showToast(`Profile photo compressed to ${out.kb} KB`);
-        render();
-      } catch (err) {
-        showToast(err.message);
-      }
-    });
-  }
-  const proofFile = document.getElementById("proof-file");
-  if (proofFile) {
-    proofFile.addEventListener("change", async (e) => {
-      const f = e.target.files[0];
-      if (!f) return;
-      try {
-        const out = await compressImageFile(f);
-        state.profileDraft.proofData = out.dataUrl;
-        state.profileDraft.proofKb = out.kb;
-        showToast(`Views proof compressed to ${out.kb} KB`);
-        render();
-      } catch (err) {
-        showToast(err.message);
-      }
-    });
-  }
-
-  const saveProfBtn = document.getElementById("save-profile-btn");
-  if (saveProfBtn) {
-    saveProfBtn.addEventListener("click", () => {
-      const name = document.getElementById("p-name").value.trim();
-      const city = document.getElementById("p-city").value;
-      const category = document.getElementById("p-cat").value;
-      const bio = document.getElementById("p-bio").value.trim();
-      const price = Number(document.getElementById("p-price").value) || 500;
-      const phone = document.getElementById("p-phone").value.trim();
-      const socialUrl = document.getElementById("p-social").value.trim();
-      if (name.length < 2 || phone.length < 6) {
-        showToast("Enter a valid name and private phone number.");
-        return;
-      }
-      const uid = "u_" + Date.now();
-      state.privateContacts[uid] = { phone, socialUrl, proofData: state.profileDraft.proofData };
-      if (state.role === "creator") {
-        const followers = Number(document.getElementById("p-followers").value) || 0;
-        const views = Number(document.getElementById("p-views").value) || 0;
-        state.creators.unshift({
-          id: "cr_" + Date.now(),
-          userId: uid,
-          displayName: name,
-          handleMasked: maskHandle(socialUrl || name),
-          city,
-          category,
-          bio: bio || "Verified local reels creator.",
-          followersCount: followers,
-          followersLabel: compactNum(followers),
-          avgViewsCount: views,
-          avgViewsLabel: compactNum(views),
-          startingPrice: price,
-          barterAccepted: true,
-          approved: false,
-          approvalStatus: "pending",
-          avatarData: state.profileDraft.avatarData,
-          coverKey: "studio"
-        });
-      } else {
-        const offer = document.getElementById("p-offer").value.trim() || "1 Reel + 1 Story";
-        state.shops.unshift({
-          id: "sh_" + Date.now(),
-          userId: uid,
-          shopName: name,
-          city,
-          category,
-          campaignTitle: bio || "Local Store Collaboration",
-          campaignOffer: offer,
-          budgetLabel: `₹${price} Paid`,
-          budgetAmount: price,
-          barterOffer: false,
-          approved: false,
-          approvalStatus: "pending",
-          coverKey: category.toLowerCase().includes("food") ? "cafe" : "clothing"
-        });
-      }
-      state.profileDraft = { avatarData: null, avatarKb: null, proofData: null, proofKb: null };
-      saveState();
-      showToast("Submitted! Approve in Admin → Approvals.");
-      state.activeTab = "admin";
-      state.adminTab = "approvals";
-      render();
-    });
-  }
-
-  const resetBtn = document.getElementById("reset-demo-btn");
-  if (resetBtn) {
-    resetBtn.addEventListener("click", () => {
-      localStorage.removeItem(DEMO_STORAGE_KEY);
-      state = createSeedState();
-      render();
-    });
-  }
-
-  // Admin tabs & controls
-  document.querySelectorAll("[data-admin-tab]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.adminTab = btn.getAttribute("data-admin-tab");
-      saveState();
-      render();
-    });
+  document.getElementById("chat-back")?.addEventListener("click", () => { state.openChatId = null; render(); });
+  document.getElementById("open-upi-btn")?.addEventListener("click", () => {
+    const chat = state.chats.find((c) => c.id === state.openChatId);
+    if (chat) openPaymentModal(chat);
   });
-
-  document.querySelectorAll("[data-approve-creator]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const c = state.creators.find((x) => x.id === btn.getAttribute("data-approve-creator"));
-      if (c) { c.approved = true; c.approvalStatus = "approved"; saveState(); showToast(`${c.displayName} got the Green Tick!`); render(); }
+  document.getElementById("chat-send")?.addEventListener("click", async () => {
+    const input = document.getElementById("chat-draft");
+    const text = (input?.value || "").trim();
+    const chat = state.chats.find((c) => c.id === state.openChatId);
+    if (!text || !chat || !fb) return;
+    if (!chat.unlocked && !isAdminUser()) {
+      const warn = inspectContactLeak(text);
+      if (warn) { state.contactWarning = warn; return render(); }
+    }
+    const { addDoc, collection, updateDoc, doc, serverTimestamp } = fb.fsMod;
+    await addDoc(collection(fb.db, "chats", chat.id, "messages"), {
+      senderId: state.authUser.uid,
+      senderName: isAdminUser() ? "CityCollab Admin" : (state.account?.displayName || "User"),
+      senderRole: isAdminUser() ? "admin" : state.activeRole,
+      text,
+      participantUids: chat.participantUids,
+      audience: chat.unlocked ? "direct" : "admin_only",
+      warningFlag: false,
+      createdAt: serverTimestamp()
     });
-  });
-  document.querySelectorAll("[data-reject-creator]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const c = state.creators.find((x) => x.id === btn.getAttribute("data-reject-creator"));
-      if (c) { c.approved = false; c.approvalStatus = "rejected"; saveState(); showToast(`Rejected ${c.displayName}`); render(); }
-    });
-  });
-  document.querySelectorAll("[data-approve-shop]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const s = state.shops.find((x) => x.id === btn.getAttribute("data-approve-shop"));
-      if (s) { s.approved = true; s.approvalStatus = "approved"; saveState(); showToast(`${s.shopName} approved!`); render(); }
-    });
-  });
-  document.querySelectorAll("[data-reject-shop]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const s = state.shops.find((x) => x.id === btn.getAttribute("data-reject-shop"));
-      if (s) { s.approved = false; s.approvalStatus = "rejected"; saveState(); showToast(`Rejected ${s.shopName}`); render(); }
-    });
-  });
-
-  const addCityBtn = document.getElementById("add-city-btn");
-  if (addCityBtn) {
-    addCityBtn.addEventListener("click", () => {
-      const val = document.getElementById("new-city-input").value.trim();
-      if (!val) return;
-      state.cities.push({ id: slugId(val), name: val, active: true, order: state.cities.length + 1 });
-      saveState();
-      showToast(`Added city: ${val}`);
-      render();
-    });
-  }
-  document.querySelectorAll("[data-toggle-city]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const c = state.cities.find((x) => x.id === btn.getAttribute("data-toggle-city"));
-      if (c) { c.active = !c.active; saveState(); render(); }
-    });
-  });
-  document.querySelectorAll("[data-del-city]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.cities = state.cities.filter((x) => x.id !== btn.getAttribute("data-del-city"));
-      saveState();
-      render();
-    });
-  });
-
-  const addCatBtn = document.getElementById("add-cat-btn");
-  if (addCatBtn) {
-    addCatBtn.addEventListener("click", () => {
-      const val = document.getElementById("new-cat-input").value.trim();
-      if (!val) return;
-      state.categories.push({ id: slugId(val), name: val, active: true });
-      saveState();
-      showToast(`Added category: ${val}`);
-      render();
-    });
-  }
-  document.querySelectorAll("[data-toggle-cat]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const c = state.categories.find((x) => x.id === btn.getAttribute("data-toggle-cat"));
-      if (c) { c.active = !c.active; saveState(); render(); }
-    });
-  });
-  document.querySelectorAll("[data-del-cat]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.categories = state.categories.filter((x) => x.id !== btn.getAttribute("data-del-cat"));
-      saveState();
-      render();
-    });
-  });
-
-  function applyUnlockToggle(chat, unlock, req) {
-    chat.unlocked = unlock;
-    chat.unlockStatus = unlock ? "unlocked" : "locked";
-    const crContact = state.privateContacts[chat.creatorUserId] || {};
-    const shContact = state.privateContacts[chat.shopUserId] || {};
-    chat.unlockedCreatorContact = unlock ? `${chat.creatorName}${crContact.phone ? " · " + crContact.phone : ""}${crContact.socialUrl ? " · " + crContact.socialUrl : ""}` : "";
-    chat.unlockedShopContact = unlock ? `${chat.shopName}${shContact.phone ? " · " + shContact.phone : ""}${shContact.socialUrl ? " · " + shContact.socialUrl : ""}` : "";
-    chat.lastMessage = unlock ? "Direct chat unlocked by Admin!" : "Direct chat locked by Admin.";
-    if (req) req.status = unlock ? "approved" : "rejected";
-    saveState();
-    showToast(unlock ? "Unlocked! Contacts revealed in chat." : "Chat locked.");
+    await updateDoc(doc(fb.db, "chats", chat.id), { lastMessage: text.slice(0, 180), updatedAt: serverTimestamp() });
+    state.contactWarning = "";
     render();
-  }
-
-  document.querySelectorAll("[data-unlock-req]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const req = state.unlockRequests.find((r) => r.id === btn.getAttribute("data-unlock-req"));
-      const chat = req && state.chats.find((c) => c.id === req.chatId);
-      if (chat) applyUnlockToggle(chat, btn.getAttribute("data-unlock-val") === "1", req);
-    });
-  });
-  document.querySelectorAll("[data-toggle-chat]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const chat = state.chats.find((c) => c.id === btn.getAttribute("data-toggle-chat"));
-      if (chat) applyUnlockToggle(chat, !chat.unlocked, null);
-    });
   });
 
-  const bcSend = document.getElementById("bc-send-btn");
-  if (bcSend) {
-    bcSend.addEventListener("click", () => {
-      const title = document.getElementById("bc-title").value.trim();
-      const body = document.getElementById("bc-body").value.trim();
-      const targetCity = document.getElementById("bc-city").value;
-      const targetRole = document.getElementById("bc-role").value;
-      if (!title || !body) {
-        showToast("Enter alert title and message.");
-        return;
-      }
-      const topic = cityTopic(targetCity);
-      state.notifications.unshift({ id: "n_" + Date.now(), title, body, targetCity, targetRole, fcmTopic: topic });
-      saveState();
-      showToast(`Broadcast queued for topic: ${topic}`);
-      render();
-    });
-  }
+  document.getElementById("prof-avatar")?.addEventListener("change", async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    const { dataUrl, kb } = await compressImageFile(f);
+    pendingAvatarData = dataUrl;
+    showToast(`Photo compressed to ${kb} KB`);
+  });
 
-  document.querySelectorAll("[data-fee-preset]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const input = document.getElementById("set-fee");
-      if (input) input.value = btn.getAttribute("data-fee-preset");
+  document.getElementById("save-profile-btn")?.addEventListener("click", async () => {
+    const { doc, setDoc, getDoc, updateDoc, serverTimestamp } = fb.fsMod;
+    const uid = state.authUser.uid;
+    const isCr = state.activeRole === "creator";
+    const name = document.getElementById("prof-name").value.trim();
+    const city = document.getElementById("prof-city").value;
+    const cat = document.getElementById("prof-cat").value;
+    const title = document.getElementById("prof-title").value.trim();
+    const price = Number(document.getElementById("prof-price").value) || 0;
+    const barter = document.getElementById("prof-barter").checked;
+    const phone = document.getElementById("prof-phone").value.trim();
+    const url = document.getElementById("prof-url").value.trim();
+    if (name.length < 2 || phone.length < 6) return showToast("Enter a valid name and private phone number.");
+
+    const col = isCr ? "creator_profiles" : "shop_profiles";
+    const docId = slugId((isCr ? "cr_" : "sh_") + uid);
+    const ref = doc(fb.db, col, docId);
+    const exists = (await getDoc(ref)).exists();
+    const payload = isCr ? {
+      displayName: name, handleMasked: maskHandle(url || name), city, category: cat, bio: title,
+      followersCount: Number(document.getElementById("prof-followers")?.value) || 0,
+      followersLabel: compactNum(document.getElementById("prof-followers")?.value),
+      avgViewsCount: Number(document.getElementById("prof-views")?.value) || 0,
+      avgViewsLabel: compactNum(document.getElementById("prof-views")?.value),
+      startingPrice: price, barterAccepted: barter, approved: false, approvalStatus: "pending",
+      ...(pendingAvatarData ? { avatarBase64: pendingAvatarData } : {}), updatedAt: serverTimestamp()
+    } : {
+      shopName: name, city, category: cat, campaignTitle: title,
+      campaignOffer: document.getElementById("prof-offer")?.value.trim() || "1 Reel + 1 Story",
+      budgetLabel: barter && price === 0 ? "Free Product Barter" : barter ? `₹${price} + Barter` : `₹${price} Paid`,
+      budgetAmount: price, barterOffer: barter, approved: false, approvalStatus: "pending",
+      ...(pendingAvatarData ? { avatarBase64: pendingAvatarData } : {}), updatedAt: serverTimestamp()
+    };
+    if (exists) await updateDoc(ref, payload);
+    else await setDoc(ref, { userId: uid, ...payload, createdAt: serverTimestamp() });
+
+    const cRef = doc(fb.db, "private_contacts", uid);
+    const cExists = (await getDoc(cRef)).exists();
+    if (cExists) await updateDoc(cRef, { phone, socialUrl: url, updatedAt: serverTimestamp() });
+    else await setDoc(cRef, { userId: uid, phone, socialUrl: url, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    showToast("Submitted for Admin Green Tick verification!");
+  });
+
+  document.getElementById("signout-btn")?.addEventListener("click", () => fb.authMod.signOut(fb.auth));
+
+  // Admin listeners (strictly gated)
+  if (!isAdminUser()) return;
+  document.querySelectorAll("[data-adm-tab]").forEach((b) => {
+    b.addEventListener("click", () => { state.adminTab = Number(b.getAttribute("data-adm-tab")); render(); });
+  });
+  document.querySelectorAll("[data-adm-cr]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const ok = b.getAttribute("data-ok") === "1";
+      await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "creator_profiles", b.getAttribute("data-adm-cr")), {
+        approved: ok, approvalStatus: ok ? "approved" : "rejected", updatedAt: fb.fsMod.serverTimestamp()
+      });
+      showToast(ok ? "Creator approved with Green Tick!" : "Rejected.");
     });
   });
-  const fcmSwitch = document.getElementById("set-fcm-switch");
-  if (fcmSwitch) {
-    fcmSwitch.addEventListener("click", () => {
-      state.settings.fcmEnabled = !state.settings.fcmEnabled;
-      saveState();
-      render();
+  document.querySelectorAll("[data-adm-sh]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const ok = b.getAttribute("data-ok") === "1";
+      await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "shop_profiles", b.getAttribute("data-adm-sh")), {
+        approved: ok, approvalStatus: ok ? "approved" : "rejected", updatedAt: fb.fsMod.serverTimestamp()
+      });
+      showToast(ok ? "Shop approved with Green Tick!" : "Rejected.");
     });
-  }
-  const saveSetBtn = document.getElementById("save-settings-btn");
-  if (saveSetBtn) {
-    saveSetBtn.addEventListener("click", () => {
-      state.settings.unlockFee = Math.max(0, Number(document.getElementById("set-fee").value) || 99);
-      state.settings.adminUpiId = document.getElementById("set-upi").value.trim() || "citycollab@upi";
-      state.settings.adminDisplayName = document.getElementById("set-name").value.trim() || "CityCollab Escrow";
-      state.settings.refundPolicyText = document.getElementById("set-policy").value.trim() || "100% Verified · Refund Guarantee.";
-      saveState();
-      showToast(`Settings saved (₹${state.settings.unlockFee} fee)!`);
-      render();
+  });
+  document.getElementById("add-city-btn")?.addEventListener("click", async () => {
+    const name = document.getElementById("new-city-input").value.trim();
+    if (!name) return;
+    await fb.fsMod.setDoc(fb.fsMod.doc(fb.db, "cities", slugId(name)), {
+      name, active: true, order: state.cities.length + 1,
+      createdAt: fb.fsMod.serverTimestamp(), updatedAt: fb.fsMod.serverTimestamp()
     });
-  }
+    showToast(`Added ${name}`);
+  });
+  document.querySelectorAll("[data-toggle-city]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const ci = state.cities.find((x) => x.id === b.getAttribute("data-toggle-city"));
+      if (!ci) return;
+      await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "cities", ci.id), { active: !ci.active, updatedAt: fb.fsMod.serverTimestamp() });
+    });
+  });
+  document.querySelectorAll("[data-del-city]").forEach((b) => {
+    b.addEventListener("click", async () => fb.fsMod.deleteDoc(fb.fsMod.doc(fb.db, "cities", b.getAttribute("data-del-city"))));
+  });
+  document.getElementById("add-cat-btn")?.addEventListener("click", async () => {
+    const name = document.getElementById("new-cat-input").value.trim();
+    if (!name) return;
+    await fb.fsMod.setDoc(fb.fsMod.doc(fb.db, "categories", slugId(name)), {
+      name, active: true, order: state.categories.length + 1,
+      createdAt: fb.fsMod.serverTimestamp(), updatedAt: fb.fsMod.serverTimestamp()
+    });
+  });
+  document.querySelectorAll("[data-del-cat]").forEach((b) => {
+    b.addEventListener("click", async () => fb.fsMod.deleteDoc(fb.fsMod.doc(fb.db, "categories", b.getAttribute("data-del-cat"))));
+  });
+  document.querySelectorAll("[data-adm-unlock]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const unlock = b.getAttribute("data-val") === "1";
+      const chatId = b.getAttribute("data-adm-unlock");
+      const reqId = b.getAttribute("data-req");
+      const chat = state.chats.find((c) => c.id === chatId);
+      const crP = chat ? state.adminPrivateContacts[chat.creatorUserId] : null;
+      const shP = chat ? state.adminPrivateContacts[chat.shopUserId] : null;
+      await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "chats", chatId), {
+        unlocked: unlock,
+        unlockStatus: unlock ? "unlocked" : "locked",
+        unlockedCreatorContact: unlock && crP ? `${chat.creatorName} · ${crP.phone} · ${crP.socialUrl}` : "",
+        unlockedShopContact: unlock && shP ? `${chat.shopName} · ${shP.phone} · ${shP.socialUrl}` : "",
+        lastMessage: unlock ? "Direct chat unlocked by Admin!" : "Direct chat locked by Admin.",
+        updatedAt: fb.fsMod.serverTimestamp()
+      });
+      await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "unlockRequests", reqId), {
+        status: unlock ? "approved" : "rejected", updatedAt: fb.fsMod.serverTimestamp()
+      });
+      showToast(unlock ? "Approved & unlocked direct chat!" : "Kept locked.");
+    });
+  });
+  document.getElementById("bc-send-btn")?.addEventListener("click", async () => {
+    const title = document.getElementById("bc-title").value.trim();
+    const body = document.getElementById("bc-body").value.trim();
+    const targetCity = document.getElementById("bc-city").value;
+    if (!title || !body) return;
+    await fb.fsMod.addDoc(fb.fsMod.collection(fb.db, "notifications"), {
+      title, body, targetCity, targetRole: "all", fcmTopic: cityTopic(targetCity),
+      createdBy: state.authUser.uid, createdAt: fb.fsMod.serverTimestamp()
+    });
+    showToast("Broadcast sent!");
+  });
+  document.getElementById("set-qr-file")?.addEventListener("change", async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    const { dataUrl, kb } = await compressImageFile(f);
+    pendingQrData = dataUrl;
+    showToast(`QR compressed to ${kb} KB`);
+  });
+  document.getElementById("save-settings-btn")?.addEventListener("click", async () => {
+    const payload = {
+      unlockFee: Math.max(0, Number(document.getElementById("set-fee").value) || 49),
+      upiId: document.getElementById("set-upi").value.trim() || DEFAULT_SETTINGS.upiId,
+      adminDisplayName: document.getElementById("set-name").value.trim() || DEFAULT_SETTINGS.adminDisplayName,
+      refundPolicyText: document.getElementById("set-policy").value.trim() || DEFAULT_SETTINGS.refundPolicyText,
+      qrCodeBase64: pendingQrData !== null ? pendingQrData : (state.settings.qrCodeBase64 || ""),
+      fcmEnabled: true,
+      updatedAt: fb.fsMod.serverTimestamp()
+    };
+    await fb.fsMod.setDoc(fb.fsMod.doc(fb.db, "settings", "app"), payload);
+    pendingQrData = null;
+    showToast("settings/app saved live!");
+  });
 }
 
-document.addEventListener("DOMContentLoaded", () => {
-  render();
-});
+render();
+initFirebase();

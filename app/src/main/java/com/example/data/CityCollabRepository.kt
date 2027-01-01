@@ -19,6 +19,21 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
+private val DEFAULT_SEED_CITIES = listOf(
+    Triple("bettiah", "Bettiah", 1L),
+    Triple("motihari", "Motihari", 2L),
+    Triple("patna", "Patna", 3L),
+)
+
+private val DEFAULT_SEED_CATEGORIES = listOf(
+    Triple("clothing_fashion", "Clothing & Fashion", 1L),
+    Triple("food_cafe", "Food & Cafe", 2L),
+    Triple("mobile_tech", "Mobile & Tech", 3L),
+    Triple("salon_beauty", "Salon & Beauty", 4L),
+    Triple("education_coaching", "Education / Coaching", 5L),
+    Triple("vlog_lifestyle", "Vlog & Lifestyle", 6L),
+)
+
 class CityCollabRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth,
@@ -168,13 +183,13 @@ class CityCollabRepository(
     }
 
     fun observeUnlockRequests(uid: String, isAdmin: Boolean): Flow<List<UnlockRequest>> =
-        (if (isAdmin) db.collection("unlock_requests") else db.collection("unlock_requests").whereEqualTo("requesterId", uid))
+        (if (isAdmin) db.collection("unlockRequests") else db.collection("unlockRequests").whereEqualTo("requesterId", uid))
             .snapshots()
             .map { snap ->
                 snap.toObjects(UnlockRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
             }
-            .wrapFirestoreCatch(OperationType.LIST, "unlock_requests", uid)
+            .wrapFirestoreCatch(OperationType.LIST, "unlockRequests", uid)
 
     fun observeNotifications(uid: String): Flow<List<CityNotification>> =
         db.collection("notifications")
@@ -186,13 +201,13 @@ class CityCollabRepository(
             .wrapFirestoreCatch(OperationType.LIST, "notifications", uid)
 
     fun observeSettings(uid: String): Flow<AppSettings> =
-        db.collection("app_settings").document("global")
+        db.collection("settings").document("app")
             .snapshots()
             .map { snap ->
                 snap.toObject(AppSettings::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                     ?: AppSettings()
             }
-            .wrapFirestoreCatch(OperationType.GET, "app_settings/global", uid)
+            .wrapFirestoreCatch(OperationType.GET, "settings/app", uid)
 
     // --- MUTATIONS ---
 
@@ -201,8 +216,8 @@ class CityCollabRepository(
         val path = "users/$uid"
         return try {
             val docRef = db.collection("users").document(uid)
-            val exists = docRef.get().await().exists()
-            if (!exists) {
+            val snap = docRef.get().await()
+            if (!snap.exists()) {
                 val payload = mapOf(
                     "userId" to uid,
                     "displayName" to displayName.trim().take(80).ifEmpty { "CityCollab User" },
@@ -214,14 +229,17 @@ class CityCollabRepository(
                 )
                 docRef.set(payload).await()
             } else {
-                docRef.update(
-                    mapOf(
-                        "displayName" to displayName.trim().take(80).ifEmpty { "CityCollab User" },
-                        "role" to role.key,
-                        "selectedCity" to selectedCity.trim().take(60).ifEmpty { "Bettiah" },
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    )
-                ).await()
+                // Never overwrite an existing 'admin' role from the client.
+                val existingRole = snap.getString("role")
+                val updates = mutableMapOf<String, Any>(
+                    "displayName" to displayName.trim().take(80).ifEmpty { "CityCollab User" },
+                    "selectedCity" to selectedCity.trim().take(60).ifEmpty { "Bettiah" },
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+                if (existingRole != "admin") {
+                    updates["role"] = role.key
+                }
+                docRef.update(updates).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -253,39 +271,42 @@ class CityCollabRepository(
             requireUserId()
             val citiesSnap = db.collection("cities").get().await()
             if (citiesSnap.isEmpty) {
-                DemoDataStore.initialCities().forEach { city ->
-                    val payload = mapOf(
-                        "name" to city.name,
-                        "active" to city.active,
-                        "order" to city.order,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    )
-                    db.collection("cities").document(city.id).set(payload).await()
+                DEFAULT_SEED_CITIES.forEach { (id, name, order) ->
+                    db.collection("cities").document(id).set(
+                        mapOf(
+                            "name" to name,
+                            "active" to true,
+                            "order" to order,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        )
+                    ).await()
                 }
             }
             val catsSnap = db.collection("categories").get().await()
             if (catsSnap.isEmpty) {
-                DemoDataStore.initialCategories().forEach { cat ->
-                    val payload = mapOf(
-                        "name" to cat.name,
-                        "active" to cat.active,
-                        "order" to cat.order,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    )
-                    db.collection("categories").document(cat.id).set(payload).await()
+                DEFAULT_SEED_CATEGORIES.forEach { (id, name, order) ->
+                    db.collection("categories").document(id).set(
+                        mapOf(
+                            "name" to name,
+                            "active" to true,
+                            "order" to order,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        )
+                    ).await()
                 }
             }
-            val settingsRef = db.collection("app_settings").document("global")
+            val settingsRef = db.collection("settings").document("app")
             if (!settingsRef.get().await().exists()) {
                 val defaults = AppSettings()
                 settingsRef.set(
                     mapOf(
                         "unlockFee" to defaults.unlockFee,
-                        "adminUpiId" to defaults.adminUpiId,
+                        "upiId" to defaults.upiId,
                         "adminDisplayName" to defaults.adminDisplayName,
                         "refundPolicyText" to defaults.refundPolicyText,
+                        "qrCodeBase64" to "",
                         "fcmEnabled" to defaults.fcmEnabled,
                         "updatedAt" to FieldValue.serverTimestamp(),
                     )
@@ -295,7 +316,7 @@ class CityCollabRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, "cities/categories/app_settings")
+            handleFirestoreError(e, OperationType.WRITE, "cities/categories/settings")
             Result.failure(e)
         }
     }
@@ -519,47 +540,63 @@ class CityCollabRepository(
         }
     }
 
-    suspend fun submitUtrUnlockRequest(
+    suspend fun submitPaymentProofUnlockRequest(
         chat: DealChat,
         requesterName: String,
         requesterRole: UserRole,
         utrNumber: String,
+        screenshotBase64: String?,
         amount: Long,
     ): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
-        val cleanUtr = utrNumber.trim().take(40)
-        require(cleanUtr.length >= 6) { "Enter a valid UTR / transaction reference (at least 6 characters)." }
+        val cleanUtr = utrNumber.filter(Char::isDigit).take(12)
+        val hasValidUtr = cleanUtr.length == 12
+        val cleanScreenshot = screenshotBase64?.takeIf { it.length >= 100 }?.take(215000)
+        require(hasValidUtr || cleanScreenshot != null) {
+            "Upload a payment screenshot or enter a valid 12-digit UTR number."
+        }
+        val proofType = when {
+            hasValidUtr && cleanScreenshot != null -> "both"
+            cleanScreenshot != null -> "screenshot"
+            else -> "utr"
+        }
         return try {
-            db.collection("chats").document(chat.id)
-                .update(
-                    mapOf(
-                        "utrNumber" to cleanUtr,
-                        "unlockStatus" to "pending_verification",
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    )
-                ).await()
+            val chatUpdates = mutableMapOf<String, Any>(
+                "unlockStatus" to "pending_verification",
+                "lastMessage" to when (proofType) {
+                    "both" -> "UPI screenshot & UTR $cleanUtr submitted for Admin verification."
+                    "screenshot" -> "UPI payment screenshot submitted for Admin verification."
+                    else -> "UTR $cleanUtr submitted for Admin verification."
+                },
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            if (hasValidUtr) chatUpdates["utrNumber"] = cleanUtr
+            if (cleanScreenshot != null) chatUpdates["proofScreenshotBase64"] = cleanScreenshot
+            // Strictly keeps unlocked == false until Admin verifies manually.
+            db.collection("chats").document(chat.id).update(chatUpdates).await()
 
             val targetName = if (requesterRole == UserRole.SHOP) chat.creatorName else chat.shopName
-            db.collection("unlock_requests").document().set(
-                mapOf(
-                    "chatId" to chat.id,
-                    "requesterId" to uid,
-                    "requesterName" to requesterName.take(80),
-                    "requesterRole" to requesterRole.key,
-                    "targetName" to targetName.take(80),
-                    "city" to chat.city.take(60),
-                    "amount" to amount.coerceAtLeast(0L),
-                    "utrNumber" to cleanUtr,
-                    "status" to "pending",
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                )
-            ).await()
+            val requestPayload = mutableMapOf<String, Any?>(
+                "chatId" to chat.id,
+                "requesterId" to uid,
+                "requesterName" to requesterName.take(80),
+                "requesterRole" to requesterRole.key,
+                "targetName" to targetName.take(80),
+                "city" to chat.city.take(60),
+                "amount" to amount.coerceAtLeast(0L),
+                "utrNumber" to if (hasValidUtr) cleanUtr else "",
+                "screenshotBase64" to cleanScreenshot,
+                "proofType" to proofType,
+                "status" to "pending",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            db.collection("unlockRequests").document().set(requestPayload.filterValues { it != null }).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, "unlock_requests")
+            handleFirestoreError(e, OperationType.WRITE, "unlockRequests")
             Result.failure(e)
         }
     }
@@ -717,7 +754,7 @@ class CityCollabRepository(
             )
             db.collection("chats").document(chat.id).update(updates.filterValues { it != null }).await()
             if (requestId != null) {
-                db.collection("unlock_requests").document(requestId)
+                db.collection("unlockRequests").document(requestId)
                     .update(
                         mapOf(
                             "status" to if (unlock) "approved" else "rejected",
@@ -762,19 +799,21 @@ class CityCollabRepository(
 
     suspend fun saveAppSettings(
         unlockFee: Long,
-        adminUpiId: String,
+        upiId: String,
         adminDisplayName: String,
         refundPolicyText: String,
+        qrCodeBase64: String?,
         fcmEnabled: Boolean,
     ): Result<Unit> =
         try {
             requireUserId()
-            val ref = db.collection("app_settings").document("global")
+            val ref = db.collection("settings").document("app")
             val payload = mapOf(
                 "unlockFee" to unlockFee.coerceIn(0L, 10000L),
-                "adminUpiId" to adminUpiId.trim().take(100),
+                "upiId" to upiId.trim().take(100),
                 "adminDisplayName" to adminDisplayName.trim().take(80),
                 "refundPolicyText" to refundPolicyText.trim().take(400),
+                "qrCodeBase64" to (qrCodeBase64?.take(215000) ?: ""),
                 "fcmEnabled" to fcmEnabled,
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
@@ -787,7 +826,7 @@ class CityCollabRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, "app_settings/global")
+            handleFirestoreError(e, OperationType.WRITE, "settings/app")
             Result.failure(e)
         }
 }

@@ -332,7 +332,7 @@ fun ProfileScreen(
                         color = PureWhite,
                     )
                     Text(
-                        text = if (state.isDemoMode) "Interactive Demo Account" else state.userEmail.ifBlank { "Signed in with Google" },
+                        text = state.userEmail.ifBlank { "Signed in with Google" },
                         style = MaterialTheme.typography.bodySmall,
                         color = Slate400,
                     )
@@ -681,7 +681,7 @@ fun ProfileScreen(
             ) {
                 Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(if (state.isDemoMode) "Exit Demo Mode" else "Sign Out")
+                Text("Sign Out")
             }
 
             Spacer(modifier = Modifier.height(16.dp))

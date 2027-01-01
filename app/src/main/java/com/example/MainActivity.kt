@@ -83,61 +83,37 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun CityCollabRoot() {
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
-    var isDemoMode by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
             currentUser = auth.currentUser
-            if (auth.currentUser != null) isDemoMode = false
         }
         Firebase.auth.addAuthStateListener(listener)
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
     val user = currentUser
-    when {
-        user != null -> {
-            val uid = user.uid
-            key(uid) {
-                AuthenticatedAppShell(
-                    isDemoMode = false,
-                    userId = uid,
-                    displayName = user.displayName.orEmpty(),
-                    email = user.email.orEmpty(),
-                    isEmailVerified = user.isEmailVerified,
-                    onExitDemo = { },
-                )
-            }
-        }
-        isDemoMode -> {
-            key("demo_session") {
-                AuthenticatedAppShell(
-                    isDemoMode = true,
-                    userId = "demo_session",
-                    displayName = "Demo Fashion Store",
-                    email = "",
-                    isEmailVerified = false,
-                    onExitDemo = { isDemoMode = false },
-                )
-            }
-        }
-        else -> {
-            AuthScreen(
-                onAuthSuccess = { currentUser = Firebase.auth.currentUser },
-                onEnterDemoMode = { isDemoMode = true },
+    if (user != null) {
+        val uid = user.uid
+        key(uid) {
+            AuthenticatedAppShell(
+                userId = uid,
+                displayName = user.displayName.orEmpty(),
+                email = user.email.orEmpty(),
             )
         }
+    } else {
+        AuthScreen(
+            onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+        )
     }
 }
 
 @Composable
 private fun AuthenticatedAppShell(
-    isDemoMode: Boolean,
     userId: String,
     displayName: String,
     email: String,
-    isEmailVerified: Boolean,
-    onExitDemo: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -148,19 +124,13 @@ private fun AuthenticatedAppShell(
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
-                val repo = if (isDemoMode) {
-                    null
-                } else {
-                    val dbId = app.getString(R.string.firestore_database_id)
-                    CityCollabRepository(FirebaseFirestore.getInstance(dbId))
-                }
+                val dbId = app.getString(R.string.firestore_database_id)
+                val repo = CityCollabRepository(FirebaseFirestore.getInstance(dbId))
                 CityCollabViewModel(
                     repository = repo,
-                    isDemoMode = isDemoMode,
                     currentUserId = userId,
                     userDisplayName = displayName,
                     userEmail = email,
-                    isEmailVerified = isEmailVerified,
                 )
             }
         },
@@ -196,6 +166,7 @@ private fun AuthenticatedAppShell(
         add(Triple(MainTab.CHATS, "Chats", Icons.Rounded.ChatBubble to Icons.Outlined.ChatBubbleOutline))
         add(Triple(MainTab.ALERTS, "Alerts", Icons.Rounded.Notifications to Icons.Outlined.Notifications))
         add(Triple(MainTab.PROFILE, "Profile", Icons.Rounded.Person to Icons.Outlined.Person))
+        // Admin tab is strictly hidden unless Firestore users/{uid}.role === "admin".
         if (state.isAdmin) {
             add(Triple(MainTab.ADMIN, "Admin", Icons.Rounded.AdminPanelSettings to Icons.Outlined.AdminPanelSettings))
         }
@@ -246,14 +217,16 @@ private fun AuthenticatedAppShell(
                     onSearchChange = vm::updateSearchQuery,
                     onHireCreator = vm::hireCreator,
                     onApplyShop = vm::applyToShop,
-                    onQuickSwitchDemoRole = { role -> vm.chooseRole(role) },
                 )
                 MainTab.CHATS -> ChatsScreen(
                     state = state,
                     onOpenChat = vm::openChat,
                     onCloseChat = vm::closeChat,
                     onSendMessage = vm::sendMessage,
-                    onSubmitUtr = vm::submitUtrUnlock,
+                    onPickAndCompressImage = { uri, onReady ->
+                        vm.compressSelectedImage(context, uri, onReady)
+                    },
+                    onSubmitPaymentProof = vm::submitPaymentProofUnlock,
                     onDismissWarning = vm::clearContactWarning,
                 )
                 MainTab.ALERTS -> AlertsScreen(state = state)
@@ -265,27 +238,31 @@ private fun AuthenticatedAppShell(
                     },
                     onSaveCreator = vm::saveCreatorProfile,
                     onSaveShop = vm::saveShopProfile,
-                    onSignOut = {
-                        if (isDemoMode) onExitDemo()
-                        else signOutUser(credentialManager, scope)
-                    },
+                    onSignOut = { signOutUser(credentialManager, scope) },
                 )
-                MainTab.ADMIN -> AdminDashboardScreen(
-                    state = state,
-                    getPrivateContact = vm::getPrivateContactForAdmin,
-                    onApproveCreator = vm::approveOrRejectCreator,
-                    onApproveShop = vm::approveOrRejectShop,
-                    onAddCity = { name -> vm.addOrUpdateCity(null, name, true) },
-                    onToggleCity = vm::toggleCityActive,
-                    onDeleteCity = vm::deleteCity,
-                    onAddCategory = { name -> vm.addOrUpdateCategory(null, name, true) },
-                    onToggleCategory = vm::toggleCategoryActive,
-                    onDeleteCategory = vm::deleteCategory,
-                    onToggleChatUnlock = vm::toggleDirectChatUnlock,
-                    onOpenChat = vm::openChat,
-                    onSendBroadcast = vm::sendBroadcast,
-                    onSaveSettings = vm::saveSettings,
-                )
+                MainTab.ADMIN -> {
+                    if (state.isAdmin) {
+                        AdminDashboardScreen(
+                            state = state,
+                            getPrivateContact = vm::getPrivateContactForAdmin,
+                            onPickAndCompressImage = { uri, onReady ->
+                                vm.compressSelectedImage(context, uri, onReady)
+                            },
+                            onApproveCreator = vm::approveOrRejectCreator,
+                            onApproveShop = vm::approveOrRejectShop,
+                            onAddCity = { name -> vm.addOrUpdateCity(null, name, true) },
+                            onToggleCity = vm::toggleCityActive,
+                            onDeleteCity = vm::deleteCity,
+                            onAddCategory = { name -> vm.addOrUpdateCategory(null, name, true) },
+                            onToggleCategory = vm::toggleCategoryActive,
+                            onDeleteCategory = vm::deleteCategory,
+                            onToggleChatUnlock = vm::toggleDirectChatUnlock,
+                            onOpenChat = vm::openChat,
+                            onSendBroadcast = vm::sendBroadcast,
+                            onSaveSettings = vm::saveSettings,
+                        )
+                    }
+                }
             }
         }
     }

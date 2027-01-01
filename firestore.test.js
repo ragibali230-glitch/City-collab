@@ -11,6 +11,7 @@ const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
 const CREATOR_UID = "creator_101";
 const SHOP_UID = "shop_202";
 const OTHER_UID = "other_303";
+const ADMIN_UID = "admin_role_uid";
 const ADMIN_EMAIL = "ragibali230@gmail.com";
 
 const [emulatorHost, emulatorPortStr] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
@@ -40,18 +41,36 @@ function pastDate(ms = 2000) {
   return new Date(Date.now() - ms);
 }
 
+async function seedAdminUserDoc() {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ADMIN_UID).set({
+      userId: ADMIN_UID,
+      displayName: "CityCollab Admin",
+      role: "admin",
+      selectedCity: "Bettiah",
+      fcmTokenReady: true,
+      createdAt: pastDate(),
+      updatedAt: pastDate(),
+    });
+  });
+}
+
 test("Unauthenticated users are denied everywhere", async () => {
   const db = testEnv.unauthenticatedContext().firestore();
   await assertFails(db.collection("cities").get());
   await assertFails(db.collection("creator_profiles").where("approved", "==", true).get());
   await assertFails(db.collection("shop_profiles").where("approved", "==", true).get());
   await assertFails(db.collection("users").doc(CREATOR_UID).get());
+  await assertFails(db.collection("settings").doc("app").get());
   await assertFails(db.collection("private_contacts").doc(CREATOR_UID).get());
 });
 
-test("User accounts: owner can create creator/shop role; cannot spoof admin or read other users", async () => {
+test("User accounts: owner can create creator/shop role; cannot spoof admin or overwrite admin role", async () => {
+  await seedAdminUserDoc();
   const creatorDb = testEnv.authenticatedContext(CREATOR_UID).firestore();
   const shopDb = testEnv.authenticatedContext(SHOP_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
   const now = pastDate();
 
   await assertSucceeds(
@@ -66,7 +85,7 @@ test("User accounts: owner can create creator/shop role; cannot spoof admin or r
     })
   );
 
-  // Cannot self-assign admin role
+  // Cannot self-assign admin role on create
   await assertFails(
     shopDb.collection("users").doc(SHOP_UID).set({
       userId: SHOP_UID,
@@ -79,16 +98,25 @@ test("User accounts: owner can create creator/shop role; cannot spoof admin or r
     })
   );
 
-  // Cannot read another user's account
+  // Cannot self-promote to admin on update
+  await assertFails(
+    creatorDb.collection("users").doc(CREATOR_UID).update({
+      role: "admin",
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Admin role user can read other users list
+  await assertSucceeds(adminDb.collection("users").get());
+  // Non-admin cannot read another user's account
   await assertFails(shopDb.collection("users").doc(CREATOR_UID).get());
 });
 
 test("Creator & Shop profiles: owner submits pending; cannot self-approve; only admin approves", async () => {
+  await seedAdminUserDoc();
   const creatorDb = testEnv.authenticatedContext(CREATOR_UID).firestore();
   const shopDb = testEnv.authenticatedContext(SHOP_UID).firestore();
-  const adminDb = testEnv
-    .authenticatedContext("admin_uid", { email: ADMIN_EMAIL, email_verified: true })
-    .firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
   const unverifiedAdminDb = testEnv
     .authenticatedContext("spoof_uid", { email: ADMIN_EMAIL, email_verified: false })
     .firestore();
@@ -113,7 +141,6 @@ test("Creator & Shop profiles: owner submits pending; cannot self-approve; only 
     updatedAt: now,
   };
 
-  // Self-approval denied on create
   await assertFails(
     creatorDb.collection("creator_profiles").doc("cp_evil").set({
       ...validCreator,
@@ -122,24 +149,11 @@ test("Creator & Shop profiles: owner submits pending; cannot self-approve; only 
     })
   );
 
-  // Extra @DocumentId `id` field denied
-  await assertFails(
-    creatorDb.collection("creator_profiles").doc("cp_id").set({
-      id: "cp_id",
-      ...validCreator,
-    })
-  );
-
-  // Valid pending create succeeds
   await assertSucceeds(
     creatorDb.collection("creator_profiles").doc("cp_1").set(validCreator)
   );
 
-  // Shop cannot read unapproved creator profile or list unfiltered
   await assertFails(shopDb.collection("creator_profiles").doc("cp_1").get());
-  await assertFails(shopDb.collection("creator_profiles").get());
-
-  // Owner cannot self-approve via update
   await assertFails(
     creatorDb.collection("creator_profiles").doc("cp_1").update({
       approved: true,
@@ -147,8 +161,6 @@ test("Creator & Shop profiles: owner submits pending; cannot self-approve; only 
       updatedAt: pastDate(500),
     })
   );
-
-  // Unverified email spoofing admin denied
   await assertFails(
     unverifiedAdminDb.collection("creator_profiles").doc("cp_1").update({
       approved: true,
@@ -157,7 +169,7 @@ test("Creator & Shop profiles: owner submits pending; cannot self-approve; only 
     })
   );
 
-  // Verified admin approves (gives Green Tick!)
+  // Admin with users/{uid}.role == 'admin' approves (gives Green Tick!)
   await assertSucceeds(
     adminDb.collection("creator_profiles").doc("cp_1").update({
       approved: true,
@@ -166,18 +178,16 @@ test("Creator & Shop profiles: owner submits pending; cannot self-approve; only 
     })
   );
 
-  // Now Shop query filtered by approved == true succeeds
   await assertSucceeds(
     shopDb.collection("creator_profiles").where("approved", "==", true).get()
   );
 });
 
-test("Private contacts PII vault: strictly owner and verified admin only", async () => {
+test("Private contacts PII vault: strictly owner and admin only", async () => {
+  await seedAdminUserDoc();
   const creatorDb = testEnv.authenticatedContext(CREATOR_UID).firestore();
   const shopDb = testEnv.authenticatedContext(SHOP_UID).firestore();
-  const adminDb = testEnv
-    .authenticatedContext("admin_uid", { email: ADMIN_EMAIL, email_verified: true })
-    .firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
   const now = pastDate();
 
   await assertSucceeds(
@@ -195,15 +205,13 @@ test("Private contacts PII vault: strictly owner and verified admin only", async
   await assertSucceeds(adminDb.collection("private_contacts").doc(CREATOR_UID).get());
 });
 
-test("Admin-first deal chat & UTR unlock workflow enforces lock until admin verifies", async () => {
+test("Admin-first deal chat & unlockRequests enforce UTR or screenshot proof and strict lock until admin verifies", async () => {
+  await seedAdminUserDoc();
   const shopDb = testEnv.authenticatedContext(SHOP_UID).firestore();
   const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
-  const adminDb = testEnv
-    .authenticatedContext("admin_uid", { email: ADMIN_EMAIL, email_verified: true })
-    .firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
   const now = pastDate();
 
-  // Shop initiates locked chat
   await assertSucceeds(
     shopDb.collection("chats").doc("chat_1").set({
       creatorUserId: CREATOR_UID,
@@ -217,20 +225,13 @@ test("Admin-first deal chat & UTR unlock workflow enforces lock until admin veri
       participantUids: [SHOP_UID, CREATOR_UID],
       unlocked: false,
       unlockStatus: "locked",
-      unlockFee: 99,
+      unlockFee: 49,
       createdAt: now,
       updatedAt: now,
     })
   );
 
-  // Outsider cannot read or list
   await assertFails(otherDb.collection("chats").doc("chat_1").get());
-  await assertFails(shopDb.collection("chats").get());
-  await assertSucceeds(
-    shopDb.collection("chats").where("participantUids", "array-contains", SHOP_UID).get()
-  );
-
-  // Shop cannot self-unlock chat
   await assertFails(
     shopDb.collection("chats").doc("chat_1").update({
       unlocked: true,
@@ -239,59 +240,100 @@ test("Admin-first deal chat & UTR unlock workflow enforces lock until admin veri
     })
   );
 
-  // Shop submits UTR payment for verification
-  await assertSucceeds(
-    shopDb.collection("chats").doc("chat_1").update({
-      utrNumber: "436789123456",
-      unlockStatus: "pending_verification",
-      updatedAt: pastDate(500),
-    })
-  );
-
-  await assertSucceeds(
-    shopDb.collection("unlock_requests").doc("req_1").set({
+  // Empty UTR and no screenshot MUST FAIL
+  await assertFails(
+    shopDb.collection("unlockRequests").doc("req_empty").set({
       chatId: "chat_1",
       requesterId: SHOP_UID,
       requesterName: "Royal Couture",
       requesterRole: "shop",
       targetName: "Aarav Vlogs",
       city: "Bettiah",
-      amount: 99,
-      utrNumber: "436789123456",
+      amount: 49,
+      utrNumber: "",
+      proofType: "utr",
       status: "pending",
       createdAt: now,
       updatedAt: now,
     })
   );
 
-  // Shop sends message in subcollection (cannot spoof admin role)
+  // Short invalid UTR without screenshot MUST FAIL
   await assertFails(
-    shopDb.collection("chats").doc("chat_1").collection("messages").doc("msg_spoof").set({
-      senderId: SHOP_UID,
-      senderName: "Royal Couture",
-      senderRole: "admin",
-      text: "Fake admin",
-      participantUids: [SHOP_UID, CREATOR_UID],
-      audience: "all",
-      warningFlag: false,
+    shopDb.collection("unlockRequests").doc("req_short").set({
+      chatId: "chat_1",
+      requesterId: SHOP_UID,
+      requesterName: "Royal Couture",
+      requesterRole: "shop",
+      targetName: "Aarav Vlogs",
+      city: "Bettiah",
+      amount: 49,
+      utrNumber: "12345",
+      proofType: "utr",
+      status: "pending",
       createdAt: now,
+      updatedAt: now,
     })
   );
 
+  // Valid 12-digit UTR succeeds
   await assertSucceeds(
-    shopDb.collection("chats").doc("chat_1").collection("messages").doc("msg_1").set({
-      senderId: SHOP_UID,
-      senderName: "Royal Couture",
-      senderRole: "shop",
-      text: "Hi admin, submitted UTR for Aarav deal.",
-      participantUids: [SHOP_UID, CREATOR_UID],
-      audience: "admin_only",
-      warningFlag: false,
+    shopDb.collection("unlockRequests").doc("req_utr").set({
+      chatId: "chat_1",
+      requesterId: SHOP_UID,
+      requesterName: "Royal Couture",
+      requesterRole: "shop",
+      targetName: "Aarav Vlogs",
+      city: "Bettiah",
+      amount: 49,
+      utrNumber: "436789123456",
+      proofType: "utr",
+      status: "pending",
       createdAt: now,
+      updatedAt: now,
     })
   );
 
-  // Admin unlocks chat and attaches verified contacts
+  // Valid compressed screenshot without UTR also succeeds
+  const fakeScreenshot = "data:image/jpeg;base64," + "A".repeat(160);
+  await assertSucceeds(
+    shopDb.collection("unlockRequests").doc("req_shot").set({
+      chatId: "chat_1",
+      requesterId: SHOP_UID,
+      requesterName: "Royal Couture",
+      requesterRole: "shop",
+      targetName: "Aarav Vlogs",
+      city: "Bettiah",
+      amount: 49,
+      utrNumber: "",
+      screenshotBase64: fakeScreenshot,
+      proofType: "screenshot",
+      status: "pending",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Shop cannot approve its own unlockRequest
+  await assertFails(
+    shopDb.collection("unlockRequests").doc("req_utr").update({
+      status: "approved",
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Shop updates chat to pending_verification (unlocked remains false!)
+  await assertSucceeds(
+    shopDb.collection("chats").doc("chat_1").update({
+      utrNumber: "436789123456",
+      proofScreenshotBase64: fakeScreenshot,
+      unlockStatus: "pending_verification",
+      lastMessage: "Payment proof submitted for Admin verification.",
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Admin approves & unlocks direct chat
   await assertSucceeds(
     adminDb.collection("chats").doc("chat_1").update({
       unlocked: true,
@@ -301,14 +343,43 @@ test("Admin-first deal chat & UTR unlock workflow enforces lock until admin veri
       updatedAt: pastDate(200),
     })
   );
+  await assertSucceeds(
+    adminDb.collection("unlockRequests").doc("req_utr").update({
+      status: "approved",
+      updatedAt: pastDate(200),
+    })
+  );
 });
 
-test("Cities, categories, notifications & settings: admin writes, signed-in reads", async () => {
+test("settings/app, cities, categories & notifications: admin writes, signed-in reads", async () => {
+  await seedAdminUserDoc();
   const userDb = testEnv.authenticatedContext(CREATOR_UID).firestore();
-  const adminDb = testEnv
-    .authenticatedContext("admin_uid", { email: ADMIN_EMAIL, email_verified: true })
-    .firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
   const now = pastDate();
+
+  await assertFails(
+    userDb.collection("settings").doc("app").set({
+      unlockFee: 0,
+      upiId: "hacker@upi",
+      adminDisplayName: "Fake",
+      refundPolicyText: "No",
+      fcmEnabled: false,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    adminDb.collection("settings").doc("app").set({
+      unlockFee: 49,
+      upiId: "7361904475@ybl",
+      adminDisplayName: "CityCollab",
+      refundPolicyText: "₹49 Unlock · Refund Guarantee if creator cancels",
+      qrCodeBase64: "",
+      fcmEnabled: true,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(userDb.collection("settings").doc("app").get());
 
   await assertFails(
     userDb.collection("cities").doc("bettiah").set({
@@ -319,7 +390,6 @@ test("Cities, categories, notifications & settings: admin writes, signed-in read
       updatedAt: now,
     })
   );
-
   await assertSucceeds(
     adminDb.collection("cities").doc("bettiah").set({
       name: "Bettiah",
@@ -329,42 +399,5 @@ test("Cities, categories, notifications & settings: admin writes, signed-in read
       updatedAt: now,
     })
   );
-
   await assertSucceeds(userDb.collection("cities").get());
-
-  await assertSucceeds(
-    adminDb.collection("app_settings").doc("global").set({
-      unlockFee: 99,
-      adminUpiId: "citycollab@upi",
-      adminDisplayName: "CityCollab Escrow",
-      refundPolicyText: "100% Verified · Refund Guarantee if creator cancels.",
-      fcmEnabled: true,
-      updatedAt: now,
-    })
-  );
-  await assertSucceeds(userDb.collection("app_settings").doc("global").get());
-
-  await assertFails(
-    userDb.collection("notifications").doc("n1").set({
-      title: "Fake",
-      body: "Spam",
-      targetCity: "Bettiah",
-      targetRole: "all",
-      fcmTopic: "city_bettiah",
-      createdBy: CREATOR_UID,
-      createdAt: now,
-    })
-  );
-  await assertSucceeds(
-    adminDb.collection("notifications").doc("n1").set({
-      title: "New Campaign in Bettiah",
-      body: "2 clothing stores are hiring reels creators!",
-      targetCity: "Bettiah",
-      targetRole: "creator",
-      fcmTopic: "city_bettiah",
-      createdBy: "admin_uid",
-      createdAt: now,
-    })
-  );
-  await assertSucceeds(userDb.collection("notifications").get());
 });

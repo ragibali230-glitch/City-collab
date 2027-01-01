@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +25,6 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Storefront
-import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
@@ -46,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,26 +53,24 @@ import com.example.data.ALL_CATEGORIES_LABEL
 import com.example.data.CreatorProfile
 import com.example.data.ShopProfile
 import com.example.data.UserRole
+import com.example.ui.components.AutoStorefrontBanner
 import com.example.ui.components.AvatarCircle
+import com.example.ui.components.BrandHeaderTitle
 import com.example.ui.components.CityPickerPill
-import com.example.ui.components.CoverBannerImage
 import com.example.ui.components.PrivacyLockStrip
 import com.example.ui.components.StatTile
 import com.example.ui.components.StatusPill
 import com.example.ui.components.VerifiedGreenBadge
-import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldDark
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.EmeraldSoft
 import com.example.ui.theme.PureWhite
-import com.example.ui.theme.Slate100
 import com.example.ui.theme.Slate200
 import com.example.ui.theme.Slate400
 import com.example.ui.theme.Slate50
 import com.example.ui.theme.Slate500
 import com.example.ui.theme.Slate600
-import com.example.ui.theme.Slate800
 import com.example.ui.theme.Slate900
 import com.example.ui.theme.Slate950
 import com.example.viewmodel.CityCollabUiState
@@ -86,14 +83,13 @@ fun FeedScreen(
     onSearchChange: (String) -> Unit,
     onHireCreator: (CreatorProfile) -> Unit,
     onApplyShop: (ShopProfile) -> Unit,
-    onQuickSwitchDemoRole: (UserRole) -> Unit,
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Slate50),
     ) {
-        // Dark Charcoal Fintech Top Header
+        // Dark Charcoal Fintech Top Header with CityCollab vector mark
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -106,91 +102,17 @@ fun FeedScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                BrandHeaderTitle(
+                    tagline = "Verified Local Collabs",
+                    logoSizeDp = 36,
                     modifier = Modifier.weight(1f),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(EmeraldPrimary),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.LocationOn,
-                            contentDescription = "CityCollab",
-                            tint = PureWhite,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = "CityCollab",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = PureWhite,
-                        )
-                        Text(
-                            text = if (state.activeRole == UserRole.SHOP) "Creators Feed · Shop Mode" else "Campaigns Feed · Creator Mode",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = EmeraldContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+                )
+                Spacer(modifier = Modifier.width(8.dp))
                 CityPickerPill(
                     selectedCity = state.selectedCity,
                     onClick = onOpenCityPicker,
                     darkSurface = true,
                 )
-            }
-
-            if (state.isDemoMode) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Slate800,
-                    border = BorderStroke(1.dp, Color(0xFF334155)),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SwapHoriz,
-                                contentDescription = null,
-                                tint = EmeraldPrimary,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = "Demo Role:",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Slate400,
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            RoleQuickChip(
-                                label = "Shop View",
-                                selected = state.activeRole == UserRole.SHOP,
-                                onClick = { onQuickSwitchDemoRole(UserRole.SHOP) },
-                            )
-                            RoleQuickChip(
-                                label = "Creator View",
-                                selected = state.activeRole == UserRole.CREATOR,
-                                onClick = { onQuickSwitchDemoRole(UserRole.CREATOR) },
-                            )
-                        }
-                    }
-                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -279,7 +201,7 @@ fun FeedScreen(
             }
         }
 
-        // Strictly Separated Feed List
+        // Strictly Separated Role Feed
         if (state.activeRole == UserRole.SHOP) {
             val creators = state.filteredCreatorsForShop
             LazyColumn(
@@ -296,8 +218,8 @@ fun FeedScreen(
                 if (creators.isEmpty()) {
                     item {
                         EmptyFeedCard(
-                            title = "No verified creators yet",
-                            subtitle = "Try switching to 'All Cities' or resetting the category filter.",
+                            title = "No verified creators in ${state.selectedCity} yet",
+                            subtitle = "Switch cities or invite local creators to submit profiles for Admin approval.",
                         )
                     }
                 } else {
@@ -305,7 +227,7 @@ fun FeedScreen(
                         CreatorProfileCard(
                             creator = creator,
                             unlockFee = state.settings.unlockFee,
-                            refundPolicy = state.settings.refundPolicyText,
+                            trustCopy = state.settings.trustMicroCopy(),
                             onHireClick = { onHireCreator(creator) },
                         )
                     }
@@ -327,8 +249,8 @@ fun FeedScreen(
                 if (shops.isEmpty()) {
                     item {
                         EmptyFeedCard(
-                            title = "No active campaigns here yet",
-                            subtitle = "Try selecting 'All Cities' or check Alerts for upcoming launches.",
+                            title = "No active campaigns in ${state.selectedCity} yet",
+                            subtitle = "Try selecting 'All Cities' or check Alerts for upcoming store launches.",
                         )
                     }
                 } else {
@@ -345,31 +267,8 @@ fun FeedScreen(
 }
 
 @Composable
-private fun RoleQuickChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Surface(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(50),
-        color = if (selected) EmeraldPrimary else Slate900,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = if (selected) PureWhite else Slate400,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-        )
-    }
-}
-
-@Composable
 private fun SectionBannerHeader(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     title: String,
     subtitle: String,
 ) {
@@ -413,7 +312,7 @@ private fun SectionBannerHeader(
 private fun CreatorProfileCard(
     creator: CreatorProfile,
     unlockFee: Long,
-    refundPolicy: String,
+    trustCopy: String,
     onHireClick: () -> Unit,
 ) {
     Surface(
@@ -469,7 +368,6 @@ private fun CreatorProfileCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // High-Contrast Pro Stats Grid
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatTile(label = "Followers", value = creator.followersLabel, modifier = Modifier.weight(1f))
                 StatTile(label = "Avg. Views", value = creator.avgViewsLabel, modifier = Modifier.weight(1f))
@@ -482,7 +380,6 @@ private fun CreatorProfileCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Pricing Tags
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -522,11 +419,12 @@ private fun CreatorProfileCard(
                 Text(
                     text = "Hire / Connect — ₹$unlockFee",
                     style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = refundPolicy,
+                text = trustCopy,
                 style = MaterialTheme.typography.labelSmall,
                 color = EmeraldDeep,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
@@ -552,35 +450,14 @@ private fun ShopProfileCard(
         shadowElevation = 2.dp,
     ) {
         Column {
-            Box {
-                CoverBannerImage(
-                    coverKey = shop.coverKey,
-                    contentDescription = "${shop.shopName} campaign banner",
-                    modifier = Modifier.clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)),
-                )
-                if (shop.approved) {
-                    VerifiedGreenBadge(
-                        label = "Admin Approved",
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(12.dp),
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = Slate900.copy(alpha = 0.85f),
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(12.dp),
-                ) {
-                    Text(
-                        text = "${shop.city} · ${shop.category}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = PureWhite,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
-                }
-            }
+            // Optional image auto-storefront: shows uploaded photo OR sharp gradient storefront banner
+            AutoStorefrontBanner(
+                shopName = shop.shopName,
+                city = shop.city,
+                category = shop.category,
+                photoBase64 = shop.avatarBase64,
+                approved = shop.approved,
+            )
 
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(

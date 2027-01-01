@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -23,16 +27,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Phone
-import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -77,13 +83,11 @@ import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldDark
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldPrimary
-import com.example.ui.theme.EmeraldSoft
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.RoseAlert
 import com.example.ui.theme.RoseBorder
 import com.example.ui.theme.Slate100
 import com.example.ui.theme.Slate200
-import com.example.ui.theme.Slate400
 import com.example.ui.theme.Slate50
 import com.example.ui.theme.Slate500
 import com.example.ui.theme.Slate600
@@ -95,6 +99,7 @@ import com.example.viewmodel.CityCollabUiState
 fun AdminDashboardScreen(
     state: CityCollabUiState,
     getPrivateContact: (String) -> PrivateContact?,
+    onPickAndCompressImage: (Uri, (String, Int) -> Unit) -> Unit,
     onApproveCreator: (CreatorProfile, Boolean) -> Unit,
     onApproveShop: (ShopProfile, Boolean) -> Unit,
     onAddCity: (String) -> Unit,
@@ -106,8 +111,11 @@ fun AdminDashboardScreen(
     onToggleChatUnlock: (DealChat, Boolean, String?) -> Unit,
     onOpenChat: (String) -> Unit,
     onSendBroadcast: (String, String, String, String) -> Unit,
-    onSaveSettings: (Long, String, String, String, Boolean) -> Unit,
+    onSaveSettings: (Long, String, String, String, String?, Boolean) -> Unit,
 ) {
+    // Hard defense-in-depth guard: inaccessible unless Firestore users/{uid}.role === "admin".
+    if (!state.isAdmin) return
+
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf(
         "Approvals (${state.pendingCreatorsCount + state.pendingShopsCount})",
@@ -142,7 +150,7 @@ fun AdminDashboardScreen(
                 Column {
                     Text("Admin Dashboard", style = MaterialTheme.typography.headlineSmall, color = PureWhite)
                     Text(
-                        text = if (state.isDemoMode) "Demo Admin Access · Full Live Controls" else "Verified Admin Controls",
+                        text = "Live Firestore Admin · role === \"admin\"",
                         style = MaterialTheme.typography.labelSmall,
                         color = EmeraldContainer,
                     )
@@ -178,7 +186,7 @@ fun AdminDashboardScreen(
             1 -> AdminCitiesCategoriesTab(state, onAddCity, onToggleCity, onDeleteCity, onAddCategory, onToggleCategory, onDeleteCategory)
             2 -> AdminUnlocksTab(state, onToggleChatUnlock)
             3 -> AdminChatsBroadcastTab(state, onOpenChat, onSendBroadcast)
-            4 -> AdminSettingsTab(state, onSaveSettings)
+            4 -> AdminSettingsTab(state, onPickAndCompressImage, onSaveSettings)
         }
     }
 }
@@ -212,7 +220,7 @@ private fun AdminApprovalsTab(
                             Text(creator.displayName, style = MaterialTheme.typography.titleMedium, color = Slate900)
                             Text("${creator.city} · ${creator.category} · ${creator.followersLabel} / ${creator.avgViewsLabel}", style = MaterialTheme.typography.labelSmall, color = Slate500)
                         }
-                        if (creator.approved) VerifiedGreenBadge("Approved") else StatusPill(creator.approvalStatus.uppercase(), if (creator.approvalStatus == "rejected") "rose" else "amber")
+                        if (creator.approved) VerifiedGreenBadge("Admin Approved") else StatusPill(creator.approvalStatus.uppercase(), if (creator.approvalStatus == "rejected") "rose" else "amber")
                     }
                     if (contact != null) {
                         Spacer(modifier = Modifier.height(8.dp))
@@ -287,7 +295,7 @@ private fun AdminApprovalsTab(
                             Text(shop.shopName, style = MaterialTheme.typography.titleMedium, color = Slate900)
                             Text("${shop.campaignTitle} · ${shop.city} · ${shop.budgetLabel}", style = MaterialTheme.typography.labelSmall, color = Slate500)
                         }
-                        if (shop.approved) VerifiedGreenBadge("Approved") else StatusPill(shop.approvalStatus.uppercase(), if (shop.approvalStatus == "rejected") "rose" else "amber")
+                        if (shop.approved) VerifiedGreenBadge("Admin Approved") else StatusPill(shop.approvalStatus.uppercase(), if (shop.approvalStatus == "rejected") "rose" else "amber")
                     }
                     if (contact != null) {
                         Spacer(modifier = Modifier.height(6.dp))
@@ -447,8 +455,8 @@ private fun AdminUnlocksTab(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text("UTR Payment Unlock Requests", style = MaterialTheme.typography.titleMedium, color = Slate900)
-            Text("Verify UPI UTR and flip Direct Chat Locked ⇄ Unlocked in 1 tap.", style = MaterialTheme.typography.bodySmall, color = Slate500)
+            Text("UPI Payment Unlock Requests (unlockRequests)", style = MaterialTheme.typography.titleMedium, color = Slate900)
+            Text("Verify money in your bank / PhonePe app before tapping Approve & Unlock Direct Chat.", style = MaterialTheme.typography.bodySmall, color = Slate500)
         }
         if (state.unlockRequests.isEmpty()) {
             item {
@@ -478,29 +486,53 @@ private fun AdminUnlocksTab(
                             )
                         }
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text("UTR: ${req.utrNumber} · Amount: ₹${req.amount} · ${req.city}", style = MaterialTheme.typography.bodySmall, color = Slate600)
+                        Text(
+                            text = buildString {
+                                append("₹${req.amount} · ${req.city} · Proof: ${req.proofType.uppercase()}")
+                                if (req.utrNumber.isNotBlank()) append(" · UTR: ${req.utrNumber}")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Slate600,
+                        )
+                        val shotBmp = remember(req.screenshotBase64) {
+                            ImageCompressor.decodeBase64ToBitmap(req.screenshotBase64)
+                        }
+                        if (shotBmp != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Image(
+                                bitmap = shotBmp.asImageBitmap(),
+                                contentDescription = "Payment screenshot proof",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(170.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Slate100),
+                            )
+                        }
                         if (matchingChat != null) {
                             Spacer(modifier = Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = { onToggleChatUnlock(matchingChat, true, req.id) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.weight(1f).height(48.dp).testTag("unlock_approve_${req.id}"),
-                                ) {
-                                    Icon(Icons.Rounded.LockOpen, null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Unlock Chat")
-                                }
-                                OutlinedButton(
-                                    onClick = { onToggleChatUnlock(matchingChat, false, req.id) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.weight(0.75f).height(48.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Lock, null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Lock")
-                                }
+                            Button(
+                                onClick = { onToggleChatUnlock(matchingChat, true, req.id) },
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("unlock_approve_${req.id}"),
+                            ) {
+                                Icon(Icons.Rounded.LockOpen, null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Approve & Unlock Direct Chat", fontWeight = FontWeight.Bold)
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            OutlinedButton(
+                                onClick = { onToggleChatUnlock(matchingChat, false, req.id) },
+                                border = BorderStroke(1.dp, RoseBorder),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = RoseAlert),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                            ) {
+                                Icon(Icons.Rounded.Lock, null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Reject / Keep Locked")
                             }
                         }
                     }
@@ -645,13 +677,25 @@ private fun AdminChatsBroadcastTab(
 @Composable
 private fun AdminSettingsTab(
     state: CityCollabUiState,
-    onSaveSettings: (Long, String, String, String, Boolean) -> Unit,
+    onPickAndCompressImage: (Uri, (String, Int) -> Unit) -> Unit,
+    onSaveSettings: (Long, String, String, String, String?, Boolean) -> Unit,
 ) {
     var feeText by remember(state.settings) { mutableStateOf(state.settings.unlockFee.toString()) }
-    var upiId by remember(state.settings) { mutableStateOf(state.settings.adminUpiId) }
+    var upiId by remember(state.settings) { mutableStateOf(state.settings.upiId) }
     var displayName by remember(state.settings) { mutableStateOf(state.settings.adminDisplayName) }
     var refundPolicy by remember(state.settings) { mutableStateOf(state.settings.refundPolicyText) }
+    var qrCodeBase64 by remember(state.settings) { mutableStateOf(state.settings.qrCodeBase64) }
+    var qrKb by remember { mutableStateOf<Int?>(null) }
     var fcmEnabled by remember(state.settings) { mutableStateOf(state.settings.fcmEnabled) }
+
+    val qrPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            onPickAndCompressImage(uri) { b64, kb ->
+                qrCodeBase64 = b64
+                qrKb = kb
+            }
+        }
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -660,7 +704,7 @@ private fun AdminSettingsTab(
         item {
             Surface(shape = RoundedCornerShape(18.dp), color = PureWhite, border = BorderStroke(1.dp, Slate200)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Unlock Fee & UPI Settings", style = MaterialTheme.typography.titleMedium, color = Slate900)
+                    Text("Live settings/app Configuration", style = MaterialTheme.typography.titleMedium, color = Slate900)
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("49", "99", "149").forEach { preset ->
@@ -686,7 +730,7 @@ private fun AdminSettingsTab(
                     OutlinedTextField(
                         value = upiId,
                         onValueChange = { upiId = it },
-                        label = { Text("Admin UPI ID") },
+                        label = { Text("Admin UPI ID (default: 7361904475@ybl)") },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth().testTag("settings_upi_input"),
@@ -695,7 +739,7 @@ private fun AdminSettingsTab(
                     OutlinedTextField(
                         value = displayName,
                         onValueChange = { displayName = it },
-                        label = { Text("Escrow Payee Display Name") },
+                        label = { Text("UPI Payee Name") },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth(),
@@ -704,10 +748,48 @@ private fun AdminSettingsTab(
                     OutlinedTextField(
                         value = refundPolicy,
                         onValueChange = { refundPolicy = it },
-                        label = { Text("Refund Policy Subtitle") },
+                        label = { Text("Trust Micro-copy / Refund Guarantee") },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth(),
                     )
+
+                    // Upload Admin QR Code Image
+                    OutlinedButton(
+                        onClick = { qrPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, EmeraldPrimary),
+                        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("upload_qr_code_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (qrCodeBase64.isNullOrBlank()) Icons.Rounded.AddPhotoAlternate else Icons.Rounded.QrCode2,
+                            contentDescription = null,
+                            tint = EmeraldDark,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = when {
+                                qrKb != null -> "QR Code Uploaded (${qrKb} KB)"
+                                !qrCodeBase64.isNullOrBlank() -> "Replace Uploaded UPI QR Code"
+                                else -> "Upload Admin UPI QR Image"
+                            },
+                            color = EmeraldDeep,
+                        )
+                    }
+
+                    val qrBmp = remember(qrCodeBase64) { ImageCompressor.decodeBase64ToBitmap(qrCodeBase64) }
+                    if (qrBmp != null) {
+                        Image(
+                            bitmap = qrBmp.asImageBitmap(),
+                            contentDescription = "Uploaded UPI QR preview",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Slate100),
+                        )
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -728,10 +810,11 @@ private fun AdminSettingsTab(
                     Button(
                         onClick = {
                             onSaveSettings(
-                                feeText.toLongOrNull() ?: 99L,
+                                feeText.toLongOrNull() ?: 49L,
                                 upiId,
                                 displayName,
                                 refundPolicy,
+                                qrCodeBase64,
                                 fcmEnabled,
                             )
                         },
@@ -739,7 +822,7 @@ private fun AdminSettingsTab(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth().height(52.dp).testTag("save_settings_button"),
                     ) {
-                        Text("Save App Settings", style = MaterialTheme.typography.titleMedium)
+                        Text("Save settings/app", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
                 }
             }

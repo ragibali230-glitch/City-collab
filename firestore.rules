@@ -25,6 +25,8 @@ service cloud.firestore {
     }
     function isAdmin() {
       return isSignedIn() && (
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin') ||
         ('email' in request.auth.token &&
          'email_verified' in request.auth.token &&
          request.auth.token.email == 'ragibali230@gmail.com' &&
@@ -40,7 +42,7 @@ service cloud.firestore {
     function isValidUserAccount(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
-             data.role in ['creator', 'shop'] &&
+             data.role in ['creator', 'shop', 'admin'] &&
              data.selectedCity is string && data.selectedCity.size() >= 1 && data.selectedCity.size() <= 60 &&
              data.fcmTokenReady is bool &&
              isPastOrNow(data.createdAt) &&
@@ -119,6 +121,7 @@ service cloud.firestore {
              data.unlockStatus in ['locked', 'pending_verification', 'unlocked', 'rejected'] &&
              data.unlockFee is int && data.unlockFee >= 0 && data.unlockFee <= 100000 &&
              (!('utrNumber' in data) || (data.utrNumber is string && data.utrNumber.size() <= 40)) &&
+             (!('proofScreenshotBase64' in data) || (data.proofScreenshotBase64 is string && data.proofScreenshotBase64.size() <= 220000)) &&
              (!('unlockedCreatorContact' in data) || (data.unlockedCreatorContact is string && data.unlockedCreatorContact.size() <= 300)) &&
              (!('unlockedShopContact' in data) || (data.unlockedShopContact is string && data.unlockedShopContact.size() <= 300)) &&
              (!('lastMessage' in data) || (data.lastMessage is string && data.lastMessage.size() <= 300)) &&
@@ -138,6 +141,8 @@ service cloud.firestore {
     }
 
     function isValidUnlockRequest(data) {
+      let hasUtr = data.utrNumber is string && data.utrNumber.size() == 12 && data.utrNumber.matches('^[0-9]{12}$');
+      let hasScreenshot = ('screenshotBase64' in data) && data.screenshotBase64 is string && data.screenshotBase64.size() >= 100 && data.screenshotBase64.size() <= 220000;
       return data.chatId is string && data.chatId.size() >= 1 && data.chatId.size() <= 128 &&
              data.requesterId is string && data.requesterId.size() >= 1 && data.requesterId.size() <= 128 &&
              data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 80 &&
@@ -145,7 +150,10 @@ service cloud.firestore {
              data.targetName is string && data.targetName.size() >= 1 && data.targetName.size() <= 80 &&
              data.city is string && data.city.size() >= 1 && data.city.size() <= 60 &&
              data.amount is int && data.amount >= 0 && data.amount <= 100000 &&
-             data.utrNumber is string && data.utrNumber.size() >= 6 && data.utrNumber.size() <= 40 &&
+             data.utrNumber is string && data.utrNumber.size() <= 40 &&
+             (!('screenshotBase64' in data) || (data.screenshotBase64 is string && data.screenshotBase64.size() <= 220000)) &&
+             data.proofType in ['utr', 'screenshot', 'both'] &&
+             (hasUtr || hasScreenshot) &&
              data.status in ['pending', 'approved', 'rejected'] &&
              isPastOrNow(data.createdAt) &&
              isPastOrNow(data.updatedAt);
@@ -163,9 +171,10 @@ service cloud.firestore {
 
     function isValidAppSettings(data) {
       return data.unlockFee is int && data.unlockFee >= 0 && data.unlockFee <= 10000 &&
-             data.adminUpiId is string && data.adminUpiId.size() >= 3 && data.adminUpiId.size() <= 100 &&
+             data.upiId is string && data.upiId.size() >= 3 && data.upiId.size() <= 100 &&
              data.adminDisplayName is string && data.adminDisplayName.size() >= 1 && data.adminDisplayName.size() <= 80 &&
              data.refundPolicyText is string && data.refundPolicyText.size() >= 1 && data.refundPolicyText.size() <= 400 &&
+             (!('qrCodeBase64' in data) || (data.qrCodeBase64 is string && data.qrCodeBase64.size() <= 220000)) &&
              data.fcmEnabled is bool &&
              isPastOrNow(data.updatedAt);
     }
@@ -180,8 +189,10 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
+      // Normal users can only create with 'creator' or 'shop' — NEVER 'admin'
       allow create: if isValidId(userId) && isOwner(userId) &&
                        incoming().userId == request.auth.uid &&
+                       incoming().role in ['creator', 'shop'] &&
                        incoming().keys().hasAll(['userId', 'displayName', 'role', 'selectedCity', 'fcmTokenReady', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['userId', 'displayName', 'role', 'selectedCity', 'fcmTokenReady', 'createdAt', 'updatedAt']) &&
                        isValidUserAccount(incoming());
@@ -190,6 +201,8 @@ service cloud.firestore {
                        (isOwner(userId) &&
                         incoming().userId == existing().userId &&
                         incoming().createdAt == existing().createdAt &&
+                        incoming().role in ['creator', 'shop'] &&
+                        existing().role != 'admin' &&
                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'selectedCity', 'fcmTokenReady', 'updatedAt']))
                     );
       allow delete: if isValidId(userId) && isAdmin();
@@ -304,7 +317,7 @@ service cloud.firestore {
                        incoming().unlocked == false &&
                        incoming().unlockStatus == 'locked' &&
                        incoming().keys().hasAll(['creatorUserId', 'shopUserId', 'creatorName', 'shopName', 'initiatorUserId', 'initiatorRole', 'city', 'dealTitle', 'participantUids', 'unlocked', 'unlockStatus', 'unlockFee', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['creatorUserId', 'shopUserId', 'creatorName', 'shopName', 'creatorProfileId', 'shopProfileId', 'initiatorUserId', 'initiatorRole', 'city', 'dealTitle', 'participantUids', 'unlocked', 'unlockStatus', 'unlockFee', 'utrNumber', 'unlockedCreatorContact', 'unlockedShopContact', 'lastMessage', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['creatorUserId', 'shopUserId', 'creatorName', 'shopName', 'creatorProfileId', 'shopProfileId', 'initiatorUserId', 'initiatorRole', 'city', 'dealTitle', 'participantUids', 'unlocked', 'unlockStatus', 'unlockFee', 'utrNumber', 'proofScreenshotBase64', 'unlockedCreatorContact', 'unlockedShopContact', 'lastMessage', 'createdAt', 'updatedAt']) &&
                        isValidDealChat(incoming());
       allow update: if isValidId(chatId) && isSignedIn() && isValidDealChat(incoming()) && (
                        (isAdmin() &&
@@ -321,7 +334,7 @@ service cloud.firestore {
                           (incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'updatedAt'])) ||
                           (existing().unlocked == false &&
                            incoming().unlockStatus == 'pending_verification' &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['utrNumber', 'unlockStatus', 'updatedAt']))
+                           incoming().diff(existing()).affectedKeys().hasOnly(['utrNumber', 'proofScreenshotBase64', 'unlockStatus', 'lastMessage', 'updatedAt']))
                         ))
                     );
       allow delete: if isValidId(chatId) && isAdmin();
@@ -342,7 +355,7 @@ service cloud.firestore {
       }
     }
 
-    match /unlock_requests/{requestId} {
+    match /unlockRequests/{requestId} {
       allow get: if isValidId(requestId) && isSignedIn() &&
                     (isAdmin() || existing().requesterId == request.auth.uid);
       allow list: if isSignedIn() &&
@@ -350,8 +363,8 @@ service cloud.firestore {
       allow create: if isValidId(requestId) && isSignedIn() &&
                        incoming().requesterId == request.auth.uid &&
                        incoming().status == 'pending' &&
-                       incoming().keys().hasAll(['chatId', 'requesterId', 'requesterName', 'requesterRole', 'targetName', 'city', 'amount', 'utrNumber', 'status', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['chatId', 'requesterId', 'requesterName', 'requesterRole', 'targetName', 'city', 'amount', 'utrNumber', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasAll(['chatId', 'requesterId', 'requesterName', 'requesterRole', 'targetName', 'city', 'amount', 'utrNumber', 'proofType', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['chatId', 'requesterId', 'requesterName', 'requesterRole', 'targetName', 'city', 'amount', 'utrNumber', 'screenshotBase64', 'proofType', 'status', 'createdAt', 'updatedAt']) &&
                        isValidUnlockRequest(incoming()) &&
                        exists(/databases/$(database)/documents/chats/$(incoming().chatId));
       allow update: if isValidId(requestId) && isAdmin() &&
@@ -375,16 +388,16 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(notificationId);
     }
 
-    match /app_settings/{settingId} {
+    match /settings/{settingId} {
       allow get: if isValidId(settingId) && isSignedIn();
       allow list: if isAdmin();
       allow create: if isAdmin() && isValidId(settingId) &&
-                       incoming().keys().hasAll(['unlockFee', 'adminUpiId', 'adminDisplayName', 'refundPolicyText', 'fcmEnabled', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['unlockFee', 'adminUpiId', 'adminDisplayName', 'refundPolicyText', 'fcmEnabled', 'updatedAt']) &&
+                       incoming().keys().hasAll(['unlockFee', 'upiId', 'adminDisplayName', 'refundPolicyText', 'fcmEnabled', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['unlockFee', 'upiId', 'adminDisplayName', 'refundPolicyText', 'qrCodeBase64', 'fcmEnabled', 'updatedAt']) &&
                        isValidAppSettings(incoming());
       allow update: if isAdmin() && isValidId(settingId) &&
                        isValidAppSettings(incoming()) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['unlockFee', 'adminUpiId', 'adminDisplayName', 'refundPolicyText', 'fcmEnabled', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['unlockFee', 'upiId', 'adminDisplayName', 'refundPolicyText', 'qrCodeBase64', 'fcmEnabled', 'updatedAt']);
       allow delete: if false;
     }
   }

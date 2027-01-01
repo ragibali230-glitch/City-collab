@@ -24,9 +24,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AccountCircle
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Verified
@@ -36,7 +35,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,8 +64,8 @@ import com.example.R
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
 import com.example.data.UserRole
+import com.example.ui.components.BrandHeaderTitle
 import com.example.ui.components.VerifiedGreenBadge
-import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldDark
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldPrimary
@@ -77,7 +75,6 @@ import com.example.ui.theme.RoseAlert
 import com.example.ui.theme.RoseSoft
 import com.example.ui.theme.Slate100
 import com.example.ui.theme.Slate200
-import com.example.ui.theme.Slate400
 import com.example.ui.theme.Slate50
 import com.example.ui.theme.Slate500
 import com.example.ui.theme.Slate600
@@ -88,7 +85,6 @@ import com.example.ui.theme.Slate950
 @Composable
 fun AuthScreen(
     onAuthSuccess: () -> Unit,
-    onEnterDemoMode: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -112,7 +108,7 @@ fun AuthScreen(
             .background(Slate50)
             .verticalScroll(rememberScrollState()),
     ) {
-        // Dark Charcoal Hero Header
+        // Dark Charcoal Hero Header with custom CityCollab bridge/handshake logo mark
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -121,37 +117,10 @@ fun AuthScreen(
                 .padding(horizontal = 20.dp, vertical = 22.dp),
         ) {
             Column {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(EmeraldPrimary),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.LocationOn,
-                            contentDescription = "CityCollab logo",
-                            tint = PureWhite,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = "CityCollab",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = PureWhite,
-                        )
-                        Text(
-                            text = "Local Creator & Business Hub",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Slate400,
-                        )
-                    }
-                }
+                BrandHeaderTitle(
+                    tagline = "Verified Local Collabs",
+                    logoSizeDp = 42,
+                )
 
                 Spacer(modifier = Modifier.height(18.dp))
 
@@ -183,7 +152,7 @@ fun AuthScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Built for Bettiah, Motihari, Patna & unlimited cities — powered by Admin-First Escrow.",
+                    text = "100% live Firestore marketplace for Bettiah, Motihari, Patna & unlimited cities — protected by Admin-First Escrow.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFFCBD5E1),
                 )
@@ -215,7 +184,7 @@ fun AuthScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TrustFeatureCard(
                     icon = Icons.Rounded.Shield,
-                    title = "Escrow Chat",
+                    title = "₹49 Unlock",
                     subtitle = "Refund Guarantee",
                     modifier = Modifier.weight(1f),
                 )
@@ -242,9 +211,9 @@ fun AuthScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            // Primary Google Sign-In Button
+            // Primary Google Sign-In Button (100% live mode — no demo fallback)
             Button(
                 onClick = {
                     errorText = null
@@ -295,35 +264,8 @@ fun AuthScreen(
                 }
             }
 
-            // Secondary Interactive Demo Mode Button (pure in-memory local preview)
-            OutlinedButton(
-                onClick = onEnterDemoMode,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.5.dp, Slate200),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = PureWhite,
-                    contentColor = Slate900,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("demo_mode_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    tint = EmeraldDark,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Explore Interactive Demo Mode",
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
-
             Text(
-                text = "Demo mode uses sample Bettiah, Motihari & Patna listings locally so you can test every feature before signing in.",
+                text = "Verified by Google Sign-In · All listings, chats, and UPI unlock requests sync live via Firebase Firestore.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Slate500,
                 textAlign = TextAlign.Center,

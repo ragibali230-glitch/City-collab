@@ -7,7 +7,7 @@
       "properties": {
         "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
         "displayName": { "type": "string", "description": "User display name." },
-        "role": { "type": "string", "enum": ["creator", "shop"], "description": "Strict account role." },
+        "role": { "type": "string", "enum": ["creator", "shop", "admin"], "description": "Strict account role. Only existing admin may assign 'admin'." },
         "selectedCity": { "type": "string", "description": "Currently selected city filter." },
         "fcmTokenReady": { "type": "boolean", "description": "Whether push notification hook is opted in." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
@@ -124,6 +124,7 @@
         "unlockStatus": { "type": "string", "enum": ["locked", "pending_verification", "unlocked", "rejected"] },
         "unlockFee": { "type": "integer" },
         "utrNumber": { "type": "string" },
+        "proofScreenshotBase64": { "type": "string" },
         "unlockedCreatorContact": { "type": "string" },
         "unlockedShopContact": { "type": "string" },
         "lastMessage": { "type": "string" },
@@ -150,7 +151,7 @@
     },
     "UnlockRequest": {
       "title": "UnlockRequest",
-      "description": "UPI/UTR payment submission requesting Admin to unlock direct chat.",
+      "description": "Manual UPI payment proof (12-digit UTR and/or compressed screenshot) requesting Admin to unlock direct chat.",
       "type": "object",
       "properties": {
         "chatId": { "type": "string" },
@@ -161,11 +162,13 @@
         "city": { "type": "string" },
         "amount": { "type": "integer" },
         "utrNumber": { "type": "string" },
+        "screenshotBase64": { "type": "string" },
+        "proofType": { "type": "string", "enum": ["utr", "screenshot", "both"] },
         "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["chatId", "requesterId", "requesterName", "requesterRole", "targetName", "city", "amount", "utrNumber", "status", "createdAt", "updatedAt"]
+      "required": ["chatId", "requesterId", "requesterName", "requesterRole", "targetName", "city", "amount", "utrNumber", "proofType", "status", "createdAt", "updatedAt"]
     },
     "CityNotification": {
       "title": "CityNotification",
@@ -184,17 +187,18 @@
     },
     "AppSettings": {
       "title": "AppSettings",
-      "description": "Global dynamic app configuration editable by admin.",
+      "description": "Global dynamic app configuration stored at settings/app.",
       "type": "object",
       "properties": {
         "unlockFee": { "type": "integer" },
-        "adminUpiId": { "type": "string" },
+        "upiId": { "type": "string" },
         "adminDisplayName": { "type": "string" },
         "refundPolicyText": { "type": "string" },
+        "qrCodeBase64": { "type": "string" },
         "fcmEnabled": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["unlockFee", "adminUpiId", "adminDisplayName", "refundPolicyText", "fcmEnabled", "updatedAt"]
+      "required": ["unlockFee", "upiId", "adminDisplayName", "refundPolicyText", "fcmEnabled", "updatedAt"]
     }
   },
   "firestore": {
@@ -230,17 +234,17 @@
       "schema": { "$ref": "#/entities/ChatMessage" },
       "description": "Messages inside each deal chat thread."
     },
-    "/unlock_requests/{requestId}": {
+    "/unlockRequests/{requestId}": {
       "schema": { "$ref": "#/entities/UnlockRequest" },
-      "description": "UPI/UTR payment unlock requests."
+      "description": "Manual UPI payment unlock requests with UTR and/or screenshot proof."
     },
     "/notifications/{notificationId}": {
       "schema": { "$ref": "#/entities/CityNotification" },
       "description": "City-wise FCM-ready notification broadcasts."
     },
-    "/app_settings/{settingId}": {
+    "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/AppSettings" },
-      "description": "Global dynamic unlock fee, UPI ID, and refund policy."
+      "description": "Global dynamic settings/app document (UPI ID, ₹49 unlock fee, QR image, refund policy)."
     }
   }
 }

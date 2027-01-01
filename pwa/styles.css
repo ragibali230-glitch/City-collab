@@ -1080,3 +1080,189 @@ button {
   color: var(--slate-900);
   font-size: 15px;
 }
+
+/* Auto-Storefront CSS Gradient Banner (when Shop uploads no photo) */
+.auto-storefront {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 7.5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 18px 20px;
+  text-align: center;
+  color: var(--white);
+  overflow: hidden;
+  background: linear-gradient(135deg, #064E3B 0%, #0F172A 58%, #0B1220 100%);
+}
+
+.auto-storefront.tone-cafe {
+  background: linear-gradient(135deg, #0B1220 0%, #065F46 55%, #0F766E 100%);
+}
+
+.auto-storefront.tone-tech {
+  background: linear-gradient(135deg, #0B1220 0%, #1E293B 55%, #064E3B 100%);
+}
+
+.auto-storefront::before {
+  content: "";
+  position: absolute;
+  width: 190px;
+  height: 190px;
+  border-radius: 50%;
+  background: rgba(16, 185, 129, 0.16);
+  top: -70px;
+  right: -40px;
+  pointer-events: none;
+}
+
+.auto-storefront-icon {
+  position: relative;
+  z-index: 1;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(16, 185, 129, 0.22);
+  border: 1.5px solid rgba(16, 185, 129, 0.5);
+  color: #D1FAE5;
+  margin-bottom: 8px;
+}
+
+.auto-storefront-name {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 19px;
+  line-height: 1.2;
+  margin: 0;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+}
+
+/* Custom SVG Bridge/Handshake Logo Mark */
+.brand-logo-svg {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  flex-shrink: 0;
+  display: block;
+}
+
+/* UPI Deep-Link Buttons & Proof Upload */
+.upi-links-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.upi-row-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.btn-phonepe {
+  background: #5F259F;
+  color: #FFFFFF;
+}
+
+.btn-phonepe:active {
+  background: #4A1D7A;
+}
+
+.upi-app-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 48px;
+  border-radius: 12px;
+  font-weight: 700;
+  font-size: 13.5px;
+  text-decoration: none;
+  border: 1px solid var(--slate-200);
+  background: var(--white);
+  color: var(--slate-900);
+  padding: 0 12px;
+}
+
+.upi-app-btn.primary {
+  background: #5F259F;
+  color: #FFFFFF;
+  border-color: #5F259F;
+}
+
+.upi-app-btn.emerald-outline {
+  border-color: var(--emerald);
+  color: var(--emerald-deep);
+  background: var(--emerald-soft);
+}
+
+.qr-image {
+  width: 148px;
+  height: 148px;
+  object-fit: contain;
+  border-radius: 12px;
+  background: var(--white);
+  border: 1px solid var(--slate-200);
+  display: block;
+  margin: 0 auto 8px;
+  padding: 4px;
+}
+
+.proof-preview-img {
+  width: 100%;
+  max-height: 170px;
+  object-fit: contain;
+  border-radius: 12px;
+  background: var(--slate-100);
+  border: 1px solid var(--slate-200);
+  margin-top: 8px;
+}
+
+.trust-microcopy {
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--emerald-deep);
+  margin: 6px 0 0;
+}
+
+.or-divider {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--slate-500);
+  letter-spacing: 0.06em;
+  margin: 10px 0;
+}
+
+.setup-banner {
+  background: var(--amber-soft);
+  border: 1px solid var(--amber-border);
+  color: #78350F;
+  padding: 12px 14px;
+  border-radius: 14px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  margin-bottom: 12px;
+}
+
+.badge-admin-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--emerald-soft);
+  border: 1px solid var(--emerald-container);
+  color: var(--emerald-deep);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+

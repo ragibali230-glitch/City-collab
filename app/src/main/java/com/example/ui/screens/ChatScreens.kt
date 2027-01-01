@@ -3,9 +3,15 @@ package com.example.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,15 +32,22 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Warning
@@ -61,15 +74,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.AppSettings
 import com.example.data.ChatMessage
 import com.example.data.DealChat
 import com.example.data.UserRole
+import com.example.data.buildUpiPaymentUri
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.AmberBorder
@@ -90,6 +108,8 @@ import com.example.ui.theme.Slate50
 import com.example.ui.theme.Slate500
 import com.example.ui.theme.Slate600
 import com.example.ui.theme.Slate900
+import com.example.util.ContactFilter
+import com.example.util.ImageCompressor
 import com.example.viewmodel.CityCollabUiState
 
 @Composable
@@ -98,7 +118,8 @@ fun ChatsScreen(
     onOpenChat: (String) -> Unit,
     onCloseChat: () -> Unit,
     onSendMessage: (String, Boolean) -> Unit,
-    onSubmitUtr: (DealChat, String) -> Unit,
+    onPickAndCompressImage: (Uri, (String, Int) -> Unit) -> Unit,
+    onSubmitPaymentProof: (DealChat, String, String?) -> Unit,
     onDismissWarning: () -> Unit,
 ) {
     val openChat = state.activeChat
@@ -114,7 +135,10 @@ fun ChatsScreen(
             contactWarning = state.contactWarning,
             onBack = onCloseChat,
             onSendMessage = onSendMessage,
-            onSubmitUtr = { utr -> onSubmitUtr(openChat, utr) },
+            onPickAndCompressImage = onPickAndCompressImage,
+            onSubmitPaymentProof = { utr, screenshot ->
+                onSubmitPaymentProof(openChat, utr, screenshot)
+            },
             onDismissWarning = onDismissWarning,
         )
     } else {
@@ -148,7 +172,7 @@ private fun ChatListView(
                 color = PureWhite,
             )
             Text(
-                text = "Admin-First Escrow threads · Contact unlocks after verification.",
+                text = "Admin-First Escrow threads · Contact unlocks only after manual verification.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Slate400,
             )
@@ -179,6 +203,7 @@ private fun ChatListView(
                         text = "Tap Hire / Connect or Apply on a card to start an Admin-First deal thread.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Slate500,
+                        textAlign = TextAlign.Center,
                     )
                 }
             }
@@ -216,7 +241,7 @@ private fun ChatListView(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 when {
                                     chat.unlocked -> StatusPill("Unlocked", "emerald")
-                                    chat.unlockStatus == "pending_verification" -> StatusPill("UTR Pending", "amber")
+                                    chat.unlockStatus == "pending_verification" -> StatusPill("Proof Pending", "amber")
                                     else -> StatusPill("Locked", "slate")
                                 }
                             }
@@ -255,7 +280,8 @@ private fun ChatThreadView(
     contactWarning: String?,
     onBack: () -> Unit,
     onSendMessage: (String, Boolean) -> Unit,
-    onSubmitUtr: (String) -> Unit,
+    onPickAndCompressImage: (Uri, (String, Int) -> Unit) -> Unit,
+    onSubmitPaymentProof: (String, String?) -> Unit,
     onDismissWarning: () -> Unit,
 ) {
     var draft by remember { mutableStateOf("") }
@@ -327,12 +353,7 @@ private fun ChatThreadView(
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(
-                            imageVector = Icons.Rounded.LockOpen,
-                            contentDescription = null,
-                            tint = EmeraldDark,
-                            modifier = Modifier.size(18.dp),
-                        )
+                        Icon(Icons.Rounded.LockOpen, contentDescription = null, tint = EmeraldDark, modifier = Modifier.size(18.dp))
                         Text(
                             text = "Direct Chat Unlocked · Verified Contacts",
                             style = MaterialTheme.typography.labelLarge,
@@ -341,18 +362,10 @@ private fun ChatThreadView(
                     }
                     if (!chat.unlockedCreatorContact.isNullOrBlank()) {
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Creator: ${chat.unlockedCreatorContact}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Slate900,
-                        )
+                        Text(text = "Creator: ${chat.unlockedCreatorContact}", style = MaterialTheme.typography.bodySmall, color = Slate900)
                     }
                     if (!chat.unlockedShopContact.isNullOrBlank()) {
-                        Text(
-                            text = "Shop: ${chat.unlockedShopContact}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Slate900,
-                        )
+                        Text(text = "Shop: ${chat.unlockedShopContact}", style = MaterialTheme.typography.bodySmall, color = Slate900)
                     }
                 }
             }
@@ -367,15 +380,11 @@ private fun ChatThreadView(
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lock,
-                            contentDescription = null,
-                            tint = AmberAccent,
-                            modifier = Modifier.size(18.dp),
-                        )
+                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = AmberAccent, modifier = Modifier.size(18.dp))
                         Text(
                             text = if (chat.unlockStatus == "pending_verification") {
-                                "UTR Pending Verification (${chat.utrNumber.orEmpty()})"
+                                if (!chat.utrNumber.isNullOrBlank()) "Pending Admin Verification · UTR ${chat.utrNumber}"
+                                else "Payment Screenshot Pending Admin Check"
                             } else {
                                 "Admin-First Chat Active · Direct Contact Locked"
                             },
@@ -385,7 +394,7 @@ private fun ChatThreadView(
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Direct Creator ↔ Shop messaging unlocks after Admin verifies your ₹${settings.unlockFee} UPI payment.",
+                        text = "Pay ₹${settings.unlockFee} via UPI & submit screenshot or 12-digit UTR. Direct messaging never auto-unlocks — Admin verifies every payment manually.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF78350F),
                     )
@@ -403,11 +412,12 @@ private fun ChatThreadView(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (chat.unlockStatus == "pending_verification") {
-                                "View UPI QR / Update UTR"
+                                "View UPI QR / Update Proof"
                             } else {
-                                "Unlock Direct Contact — ₹${settings.unlockFee}"
+                                "Hire / Connect — ₹${settings.unlockFee}"
                             },
                             style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
                         )
                     }
                 }
@@ -449,12 +459,7 @@ private fun ChatThreadView(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 if (isAdminMsg) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Verified,
-                                        contentDescription = null,
-                                        tint = EmeraldPrimary,
-                                        modifier = Modifier.size(13.dp),
-                                    )
+                                    Icon(Icons.Rounded.Verified, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(13.dp))
                                 }
                                 Text(
                                     text = if (isAdminMsg) "CityCollab Admin" else msg.senderName,
@@ -479,7 +484,6 @@ private fun ChatThreadView(
             }
         }
 
-        // Contact Filter Warning Banner
         if (contactWarning != null) {
             Surface(
                 color = RoseSoft,
@@ -497,17 +501,11 @@ private fun ChatThreadView(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(Icons.Rounded.Warning, contentDescription = null, tint = RoseAlert, modifier = Modifier.size(18.dp))
-                    Text(
-                        text = contactWarning,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = RoseAlert,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Text(text = contactWarning, style = MaterialTheme.typography.bodySmall, color = RoseAlert, modifier = Modifier.weight(1f))
                 }
             }
         }
 
-        // Admin Reply Toggle (available in Admin/Demo mode for instant testing)
         if (isAdmin) {
             Row(
                 modifier = Modifier
@@ -544,7 +542,6 @@ private fun ChatThreadView(
             }
         }
 
-        // Message Composer
         Surface(color = PureWhite, shadowElevation = 4.dp) {
             Row(
                 modifier = Modifier
@@ -578,7 +575,7 @@ private fun ChatThreadView(
                     onClick = {
                         if (draft.isNotBlank()) {
                             onSendMessage(draft, sendAsAdmin)
-                            if (com.example.util.ContactFilter.inspect(draft).containsBlockedContact.not() || chat.unlocked || sendAsAdmin) {
+                            if (ContactFilter.inspect(draft).containsBlockedContact.not() || chat.unlocked || sendAsAdmin) {
                                 draft = ""
                             }
                         }
@@ -589,12 +586,7 @@ private fun ChatThreadView(
                         .background(EmeraldPrimary)
                         .testTag("chat_send_button"),
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Send,
-                        contentDescription = "Send message",
-                        tint = PureWhite,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send message", tint = PureWhite, modifier = Modifier.size(20.dp))
                 }
             }
         }
@@ -604,12 +596,28 @@ private fun ChatThreadView(
         UpiUnlockBottomSheet(
             settings = settings,
             existingUtr = chat.utrNumber.orEmpty(),
-            onSubmitUtr = { utr ->
-                onSubmitUtr(utr)
+            existingScreenshot = chat.proofScreenshotBase64,
+            onPickAndCompressImage = onPickAndCompressImage,
+            onSubmitProof = { utr, screenshot ->
+                onSubmitPaymentProof(utr, screenshot)
                 showPaymentSheet = false
             },
             onDismiss = { showPaymentSheet = false },
         )
+    }
+}
+
+private fun launchUpiIntent(context: Context, specificUri: String, fallbackUri: String, appLabel: String) {
+    try {
+        val primary = Intent(Intent.ACTION_VIEW, Uri.parse(specificUri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(primary)
+    } catch (_: Exception) {
+        try {
+            val fallback = Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(fallback)
+        } catch (_: Exception) {
+            Toast.makeText(context, "$appLabel not found. Scan the QR code or copy the UPI ID.", Toast.LENGTH_LONG).show()
+        }
     }
 }
 
@@ -618,11 +626,34 @@ private fun ChatThreadView(
 private fun UpiUnlockBottomSheet(
     settings: AppSettings,
     existingUtr: String,
-    onSubmitUtr: (String) -> Unit,
+    existingScreenshot: String?,
+    onPickAndCompressImage: (Uri, (String, Int) -> Unit) -> Unit,
+    onSubmitProof: (String, String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     var utrInput by remember { mutableStateOf(existingUtr) }
+    var screenshotBase64 by remember { mutableStateOf(existingScreenshot) }
+    var screenshotKb by remember { mutableStateOf<Int?>(null) }
+
+    val proofPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            onPickAndCompressImage(uri) { b64, kb ->
+                screenshotBase64 = b64
+                screenshotKb = kb
+            }
+        }
+    }
+
+    val fee = settings.unlockFee
+    val upiId = settings.upiId.ifBlank { "7361904475@ybl" }
+    val genericUpiUri = buildUpiPaymentUri(upiId, settings.adminDisplayName, fee, "CityCollabUnlock", "upi://pay")
+    val phonePeUri = buildUpiPaymentUri(upiId, settings.adminDisplayName, fee, "CityCollabUnlock", "phonepe://pay")
+    val gpayUri = buildUpiPaymentUri(upiId, settings.adminDisplayName, fee, "CityCollabUnlock", "tez://upi/pay")
+    val paytmUri = buildUpiPaymentUri(upiId, settings.adminDisplayName, fee, "CityCollabUnlock", "paytmmp://pay")
+
+    val cleanDigits = utrInput.filter(Char::isDigit)
+    val canSubmit = cleanDigits.length == 12 || (!screenshotBase64.isNullOrBlank() && screenshotBase64!!.length >= 100)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -634,94 +665,224 @@ private fun UpiUnlockBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                text = "Unlock Direct Contact · ₹${settings.unlockFee}",
+                text = "Hire / Connect — ₹$fee",
                 style = MaterialTheme.typography.headlineSmall,
                 color = Slate900,
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Zero gateway fees · Pay directly to Admin UPI and submit your UTR.",
+                text = "0% gateway fee · Pay directly via UPI, then submit Screenshot or 12-digit UTR for manual verification.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Slate500,
+                textAlign = TextAlign.Center,
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // UPI QR Placeholder Card
+            // 1-Tap Direct UPI Deep Links
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "1. Pay ₹$fee via UPI App",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Slate900,
+                )
+                Button(
+                    onClick = { launchUpiIntent(context, phonePeUri, genericUpiUri, "PhonePe") },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5F259F)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("pay_phonepe_button"),
+                ) {
+                    Icon(Icons.Rounded.AccountBalanceWallet, null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Pay ₹$fee via PhonePe", fontWeight = FontWeight.Bold)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { launchUpiIntent(context, gpayUri, genericUpiUri, "Google Pay") },
+                        border = BorderStroke(1.dp, Slate200),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("pay_gpay_button"),
+                    ) {
+                        Text("Google Pay", color = Slate900, maxLines = 1, style = MaterialTheme.typography.labelLarge)
+                    }
+                    OutlinedButton(
+                        onClick = { launchUpiIntent(context, paytmUri, genericUpiUri, "Paytm") },
+                        border = BorderStroke(1.dp, Slate200),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("pay_paytm_button"),
+                    ) {
+                        Text("Paytm", color = Slate900, maxLines = 1, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                OutlinedButton(
+                    onClick = { launchUpiIntent(context, genericUpiUri, genericUpiUri, "UPI App") },
+                    border = BorderStroke(1.dp, EmeraldPrimary),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("pay_any_upi_button"),
+                ) {
+                    Icon(Icons.Rounded.OpenInNew, null, tint = EmeraldDark, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Pay via Any UPI App", color = EmeraldDeep, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Admin Uploaded QR Code + Copy UPI ID
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(18.dp),
                 color = Slate50,
                 border = BorderStroke(1.5.dp, EmeraldContainer),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(18.dp),
+                    modifier = Modifier.padding(14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    val qrBmp = remember(settings.qrCodeBase64) {
+                        ImageCompressor.decodeBase64ToBitmap(settings.qrCodeBase64)
+                    }
                     Box(
                         modifier = Modifier
-                            .size(132.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .size(144.dp)
+                            .clip(RoundedCornerShape(14.dp))
                             .background(PureWhite),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.QrCode2,
-                            contentDescription = "Admin UPI QR code",
-                            tint = Slate900,
-                            modifier = Modifier.size(110.dp),
-                        )
+                        if (qrBmp != null) {
+                            Image(
+                                bitmap = qrBmp.asImageBitmap(),
+                                contentDescription = "Admin UPI QR code",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize().padding(6.dp),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.QrCode2,
+                                contentDescription = "UPI QR placeholder",
+                                tint = Slate900,
+                                modifier = Modifier.size(116.dp),
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = settings.adminDisplayName,
                         style = MaterialTheme.typography.titleSmall,
                         color = Slate900,
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     OutlinedButton(
                         onClick = {
                             val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cb.setPrimaryClip(ClipData.newPlainText("UPI ID", settings.adminUpiId))
-                            Toast.makeText(context, "Copied UPI ID: ${settings.adminUpiId}", Toast.LENGTH_SHORT).show()
+                            cb.setPrimaryClip(ClipData.newPlainText("UPI ID", upiId))
+                            Toast.makeText(context, "Copied UPI: $upiId", Toast.LENGTH_SHORT).show()
                         },
                         shape = RoundedCornerShape(50),
                         border = BorderStroke(1.dp, EmeraldPrimary),
+                        modifier = Modifier.testTag("copy_upi_button"),
                     ) {
-                        Text(settings.adminUpiId, color = EmeraldDeep, style = MaterialTheme.typography.labelLarge)
+                        Text(upiId, color = EmeraldDeep, style = MaterialTheme.typography.labelLarge)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy UPI ID", tint = EmeraldDark, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy UPI", tint = EmeraldDark, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Copy UPI", color = EmeraldDark, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            OutlinedTextField(
-                value = utrInput,
-                onValueChange = { utrInput = it },
-                label = { Text("12-digit UTR / Transaction Ref No.") },
-                placeholder = { Text("e.g. 436812904411") },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = EmeraldPrimary,
-                    focusedLabelColor = EmeraldDark,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("utr_number_input"),
-            )
-
             Spacer(modifier = Modifier.height(14.dp))
 
+            // 2. Proof Submission (Screenshot OR 12-digit UTR — zero auto-unlock!)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "2. Submit Payment Proof (Required before Unlock)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Slate900,
+                )
+
+                OutlinedButton(
+                    onClick = {
+                        proofPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, if (screenshotBase64 != null) EmeraldPrimary else Slate200),
+                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("upload_payment_screenshot_button"),
+                ) {
+                    Icon(
+                        imageVector = if (screenshotBase64 != null) Icons.Rounded.CheckCircle else Icons.Rounded.AddPhotoAlternate,
+                        contentDescription = null,
+                        tint = EmeraldDark,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = when {
+                            screenshotKb != null -> "Screenshot Attached (${screenshotKb} KB)"
+                            screenshotBase64 != null -> "Payment Screenshot Attached (Replace)"
+                            else -> "Upload Payment Screenshot (80–120 KB)"
+                        },
+                        color = Slate900,
+                    )
+                }
+
+                val shotBmp = remember(screenshotBase64) { ImageCompressor.decodeBase64ToBitmap(screenshotBase64) }
+                if (shotBmp != null) {
+                    Image(
+                        bitmap = shotBmp.asImageBitmap(),
+                        contentDescription = "Uploaded payment screenshot",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(110.dp)
+                            .clip(RoundedCornerShape(12.dp)),
+                    )
+                }
+
+                Text(
+                    text = "— OR ENTER 12-DIGIT UTR —",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Slate500,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedTextField(
+                    value = utrInput,
+                    onValueChange = { utrInput = it.filter(Char::isDigit).take(12) },
+                    label = { Text("12-digit UTR / Reference Number") },
+                    placeholder = { Text("e.g. 436812904411") },
+                    supportingText = { Text("${cleanDigits.length}/12 digits") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = EmeraldPrimary,
+                        focusedLabelColor = EmeraldDark,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("utr_number_input"),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
             Button(
-                onClick = { onSubmitUtr(utrInput) },
-                enabled = utrInput.trim().length >= 6,
+                onClick = { onSubmitProof(cleanDigits, screenshotBase64) },
+                enabled = canSubmit,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
                 modifier = Modifier
@@ -729,14 +890,15 @@ private fun UpiUnlockBottomSheet(
                     .height(52.dp)
                     .testTag("submit_utr_button"),
             ) {
-                Text("Submit UTR for Admin Verification", style = MaterialTheme.typography.titleMedium)
+                Text("Submit Proof for Admin Verification", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
 
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = settings.refundPolicyText,
+                text = "Returning from your UPI app never auto-unlocks chat. ${settings.trustMicroCopy()}",
                 style = MaterialTheme.typography.labelSmall,
                 color = EmeraldDeep,
+                textAlign = TextAlign.Center,
             )
         }
     }

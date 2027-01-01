@@ -6,7 +6,10 @@ import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
-const val ADMIN_EMAIL = "ragibali230@gmail.com"
+const val DEFAULT_UPI_ID = "7361904475@ybl"
+const val DEFAULT_UNLOCK_FEE = 49L
+const val DEFAULT_ADMIN_DISPLAY_NAME = "CityCollab"
+const val DEFAULT_REFUND_POLICY = "₹49 Unlock · Refund Guarantee if creator cancels"
 const val ALL_CITIES_LABEL = "All Cities"
 const val ALL_CATEGORIES_LABEL = "All"
 
@@ -32,7 +35,7 @@ data class UserAccount(
     @DocumentId val id: String = "",
     val userId: String = "",
     val displayName: String = "",
-    val role: String = "shop",
+    val role: String = "shop", // "creator", "shop", or "admin" (strictly set in Firestore)
     val selectedCity: String = "Bettiah",
     val fcmTokenReady: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -135,8 +138,9 @@ data class DealChat(
     val participantUids: List<String> = emptyList(),
     val unlocked: Boolean = false,
     val unlockStatus: String = "locked",
-    val unlockFee: Long = 99L,
+    val unlockFee: Long = DEFAULT_UNLOCK_FEE,
     val utrNumber: String? = null,
+    val proofScreenshotBase64: String? = null,
     val unlockedCreatorContact: String? = null,
     val unlockedShopContact: String? = null,
     val lastMessage: String? = null,
@@ -168,8 +172,10 @@ data class UnlockRequest(
     val requesterRole: String = "shop",
     val targetName: String = "",
     val city: String = "Bettiah",
-    val amount: Long = 99L,
+    val amount: Long = DEFAULT_UNLOCK_FEE,
     val utrNumber: String = "",
+    val screenshotBase64: String? = null,
+    val proofType: String = "utr", // "utr", "screenshot", "both"
     val status: String = "pending",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
@@ -191,14 +197,19 @@ data class CityNotification(
 @Keep
 @IgnoreExtraProperties
 data class AppSettings(
-    @DocumentId val id: String = "global",
-    val unlockFee: Long = 99L,
-    val adminUpiId: String = "citycollab@upi",
-    val adminDisplayName: String = "CityCollab Escrow",
-    val refundPolicyText: String = "100% Verified · Refund Guarantee if creator cancels or fails to deliver.",
+    @DocumentId val id: String = "app",
+    val unlockFee: Long = DEFAULT_UNLOCK_FEE,
+    val upiId: String = DEFAULT_UPI_ID,
+    val adminDisplayName: String = DEFAULT_ADMIN_DISPLAY_NAME,
+    val refundPolicyText: String = DEFAULT_REFUND_POLICY,
+    val qrCodeBase64: String? = null,
     val fcmEnabled: Boolean = true,
     @ServerTimestamp val updatedAt: Timestamp? = null,
-)
+) {
+    fun trustMicroCopy(): String =
+        if (refundPolicyText.contains("₹")) refundPolicyText
+        else "₹$unlockFee Unlock · $refundPolicyText"
+}
 
 fun formatCompactCount(count: Long): String = when {
     count >= 1_000_000L -> String.format(java.util.Locale.US, "%.1fM", count / 1_000_000.0).removeSuffix(".0")
@@ -236,3 +247,17 @@ fun sanitizeFirestoreId(raw: String): String =
 
 fun cityToFcmTopic(city: String): String =
     "city_${city.lowercase(java.util.Locale.US).replace(Regex("[^a-z0-9]+"), "_").trim('_').ifEmpty { "all" }}"
+
+fun buildUpiPaymentUri(
+    upiId: String,
+    payeeName: String,
+    amount: Long,
+    note: String = "CityCollabUnlock",
+    scheme: String = "upi://pay",
+): String {
+    val pa = android.net.Uri.encode(upiId.trim().ifBlank { DEFAULT_UPI_ID })
+    val pn = android.net.Uri.encode(payeeName.trim().ifBlank { DEFAULT_ADMIN_DISPLAY_NAME })
+    val tn = android.net.Uri.encode(note)
+    val am = amount.coerceAtLeast(1L)
+    return "$scheme?pa=$pa&pn=$pn&am=$am&cu=INR&tn=$tn"
+}
