@@ -404,6 +404,86 @@ button:disabled {
   text-overflow: ellipsis;
 }
 
+.city-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  background: var(--slate-800);
+  border: 1px solid #334155;
+  border-radius: 999px;
+  min-height: 38px;
+  padding: 0 28px 0 26px;
+  max-width: 146px;
+}
+
+.city-pin-icon {
+  position: absolute;
+  left: 9px;
+  font-size: 12px;
+  pointer-events: none;
+  line-height: 1;
+}
+
+.city-pill-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--white);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 8px 2px;
+  cursor: pointer;
+  width: 100%;
+  min-width: 72px;
+  text-overflow: ellipsis;
+}
+
+.city-pill-select option {
+  color: var(--slate-900);
+  background: var(--white);
+}
+
+.select-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.select-chevron {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+  color: var(--slate-500);
+  pointer-events: none;
+}
+
+.select-chevron.light {
+  right: 9px;
+  width: 14px;
+  height: 14px;
+  color: var(--emerald-container);
+}
+
+.feed-filter-row {
+  padding: 10px 16px 2px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.filter-select {
+  background: var(--white);
+  min-height: 44px;
+  padding: 10px 36px 10px 12px;
+  font-weight: 600;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
 .bell-btn {
   position: relative;
   width: 40px;
@@ -918,6 +998,13 @@ button:disabled {
 .field-input:focus, .field-select:focus, .field-textarea:focus {
   border-color: var(--emerald);
   background: var(--white);
+}
+
+.field-select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 36px;
+  cursor: pointer;
 }
 
 .switch-row {

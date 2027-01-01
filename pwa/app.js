@@ -360,12 +360,31 @@ function closeModal() {
   } catch (_) {}
 }
 
+const DEFAULT_CITIES = [
+  { id: "bettiah", name: "Bettiah", active: true, order: 1 },
+  { id: "motihari", name: "Motihari", active: true, order: 2 },
+  { id: "patna", name: "Patna", active: true, order: 3 }
+];
+
+const DEFAULT_CATEGORIES = [
+  { id: "clothing_fashion", name: "Clothing & Fashion", active: true, order: 1 },
+  { id: "food_cafe", name: "Food & Cafe", active: true, order: 2 },
+  { id: "mobile_tech", name: "Mobile & Tech", active: true, order: 3 },
+  { id: "salon_beauty", name: "Salon & Beauty", active: true, order: 4 },
+  { id: "education_coaching", name: "Education / Coaching", active: true, order: 5 },
+  { id: "vlog_lifestyle", name: "Vlog & Lifestyle", active: true, order: 6 }
+];
+
 function activeCities() {
-  return (Array.isArray(state.cities) ? state.cities : []).filter((c) => c && c.active);
+  const live = Array.isArray(state.cities) ? state.cities : [];
+  if (live.length === 0) return DEFAULT_CITIES;
+  return live.filter((c) => c && c.active);
 }
 
 function activeCategories() {
-  return (Array.isArray(state.categories) ? state.categories : []).filter((c) => c && c.active);
+  const live = Array.isArray(state.categories) ? state.categories : [];
+  if (live.length === 0) return DEFAULT_CATEGORIES;
+  return live.filter((c) => c && c.active);
 }
 
 function pendingCounts() {
@@ -1166,7 +1185,14 @@ function renderHeader(title, subtitle, showCityAndBell = true) {
         </div>
         ${showCityAndBell ? `
           <div class="header-actions">
-            <button class="city-pill" id="open-city-picker" type="button" aria-label="Choose city">📍 ${esc(state.selectedCity)} ▾</button>
+            <div class="city-select-wrap">
+              <span class="city-pin-icon" aria-hidden="true">📍</span>
+              <select class="city-pill-select" id="header-city-select" aria-label="Filter by city">
+                <option value="${esc(ALL_CITIES)}" ${state.selectedCity === ALL_CITIES ? "selected" : ""}>All Cities</option>
+                ${activeCities().map((ci) => `<option value="${esc(ci.name)}" ${state.selectedCity === ci.name ? "selected" : ""}>${esc(ci.name)}</option>`).join("")}
+              </select>
+              <svg class="select-chevron light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </div>
             <button class="bell-btn" id="open-alerts-btn" type="button" aria-label="Notifications">
               ${BELL_ICON_SVG}
               ${unread > 0 ? `<span class="bell-badge">${unread > 9 ? "9+" : unread}</span>` : ""}
@@ -1305,6 +1331,16 @@ function renderFeed() {
       </div>
     </div>
 
+    <div class="feed-filter-row">
+      <div class="select-wrap" style="flex:1;min-width:0;">
+        <select id="feed-cat-select" class="field-select filter-select" aria-label="Filter by category">
+          <option value="${esc(ALL_CATEGORIES)}" ${state.selectedCategory === ALL_CATEGORIES ? "selected" : ""}>All Categories</option>
+          ${activeCategories().map((ca) => `<option value="${esc(ca.name)}" ${state.selectedCategory === ca.name ? "selected" : ""}>${esc(ca.name)}</option>`).join("")}
+        </select>
+        <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+      </div>
+    </div>
+
     <div class="chips-row">
       ${cats.map((c) => `<button class="chip ${state.selectedCategory === c ? "active" : ""}" data-cat="${esc(c)}" type="button">${esc(c)}</button>`).join("")}
     </div>
@@ -1327,7 +1363,7 @@ function renderFeed() {
         </div>` : isShop ? items.map((c) => `
         <article class="card">
           <div class="card-top">
-            <div class="avatar">${c.avatarBase64 ? `<img src="${esc(c.avatarBase64)}" alt="${esc(c.displayName)}"/>` : esc(initialsOf(c.displayName))}</div>
+            <div class="avatar">${esc(initialsOf(c.displayName))}</div>
             <div class="card-head-text">
               <h3 class="card-name">${esc(c.displayName)}</h3>
               <div class="card-sub">${esc(c.handleMasked)} · Locked until verified</div>
@@ -1476,7 +1512,7 @@ function renderProfile() {
             : `<div class="auto-storefront"><div class="auto-storefront-icon">${STOREFRONT_ICON_SVG}</div><h3 class="auto-storefront-name">${esc(previewShopName)}</h3><div class="banner-chip-bl">Auto-Storefront Preview</div></div>`}
         </div>` : `
         <div class="card" style="display:flex;align-items:center;gap:12px;">
-          <div class="avatar">${previewImg ? `<img src="${esc(previewImg)}" alt="${esc(name)}"/>` : esc(initialsOf(name))}</div>
+          <div class="avatar">${esc(initialsOf(name))}</div>
           <div style="flex:1;min-width:0;">
             <strong style="font-size:15px;">${esc(name || "Creator")}</strong>
             <div style="font-size:12px;color:var(--slate-500);margin-top:2px;">${p?.approved ? "✓ Green Tick Approved" : p ? "Pending Admin Verification" : "Submit profile for Green Tick"}</div>
@@ -1485,25 +1521,30 @@ function renderProfile() {
         </div>`}
 
       <div class="card">
-        <label class="field-label">${isCreator ? "Profile Photo (Optional · Auto 80–120 KB)" : "Shop Banner Photo (Optional — Leave blank for Auto-Storefront)"}</label>
-        <input id="prof-avatar" type="file" accept="image/*" class="field-input"/>
+        ${!isCreator ? `
+          <label class="field-label">Shop Photo (Optional)</label>
+          <input id="prof-avatar" type="file" accept="image/*" class="field-input"/>
+          <div style="font-size:11px;color:var(--slate-500);margin-top:4px;">Skip freely to use an auto-generated Storefront Banner with your Shop Name.</div>` : `
+          <div class="lock-strip" style="margin:0 0 10px;">🔒 For creator privacy, profile photo upload is disabled. Shops see stylized initials until Admin unlocks contact.</div>`}
 
         <label class="field-label">${isCreator ? "Creator Name *" : "Shop / Business Name *"}</label>
         <input id="prof-name" class="field-input" value="${esc(name)}" placeholder="${isCreator ? "Your creator name" : "e.g. Royal Men's Wear"}"/>
 
         <label class="field-label">City *</label>
-        ${cities.length > 0 ? `
-          <select id="prof-city" class="field-select">
-            ${cities.map((ci) => `<option value="${esc(ci.name)}" ${(p?.city || state.selectedCity) === ci.name ? "selected" : ""}>${esc(ci.name)}</option>`).join("")}
-          </select>` : `
-          <input id="prof-city" class="field-input" value="${esc(p?.city || (state.selectedCity !== ALL_CITIES ? state.selectedCity : "Bettiah"))}" placeholder="Enter your city"/>`}
+        <div class="select-wrap">
+          <select id="prof-city" class="field-select" aria-label="Choose city">
+            ${cities.map((ci) => `<option value="${esc(ci.name)}" ${(p?.city || (state.selectedCity !== ALL_CITIES ? state.selectedCity : "Bettiah")) === ci.name ? "selected" : ""}>${esc(ci.name)}</option>`).join("")}
+          </select>
+          <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </div>
 
         <label class="field-label">Category *</label>
-        ${cats.length > 0 ? `
-          <select id="prof-cat" class="field-select">
-            ${cats.map((ca) => `<option value="${esc(ca.name)}" ${p?.category === ca.name ? "selected" : ""}>${esc(ca.name)}</option>`).join("")}
-          </select>` : `
-          <input id="prof-cat" class="field-input" value="${esc(p?.category || "Clothing & Fashion")}" placeholder="Enter category"/>`}
+        <div class="select-wrap">
+          <select id="prof-cat" class="field-select" aria-label="Choose category">
+            ${cats.map((ca) => `<option value="${esc(ca.name)}" ${(p?.category || cats[0]?.name) === ca.name ? "selected" : ""}>${esc(ca.name)}</option>`).join("")}
+          </select>
+          <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </div>
 
         ${!isCreator ? `
           <label class="field-label">Shop Address *</label>
@@ -1806,7 +1847,27 @@ function bindMain() {
     });
   });
 
-  document.getElementById("open-city-picker")?.addEventListener("click", openCityPicker);
+  document.getElementById("header-city-select")?.addEventListener("change", async (e) => {
+    const city = e.target.value || ALL_CITIES;
+    state.selectedCity = city;
+    render();
+    if (fb && state.authUser && state.account && !isAdminUser()) {
+      try {
+        await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "users", state.authUser.uid), {
+          selectedCity: city,
+          updatedAt: fb.fsMod.serverTimestamp()
+        });
+      } catch (err) {
+        console.warn("City update skipped:", err?.message || err);
+      }
+    }
+    showToast(`Filtered to ${city}`);
+  });
+
+  document.getElementById("feed-cat-select")?.addEventListener("change", (e) => {
+    state.selectedCategory = e.target.value || ALL_CATEGORIES;
+    render();
+  });
 
   document.getElementById("feed-search")?.addEventListener("input", (e) => {
     state.searchQuery = e.target.value;
@@ -2013,7 +2074,6 @@ function bindMain() {
             barterAccepted: barter,
             approved: false,
             approvalStatus: "pending",
-            ...(pendingAvatarData ? { avatarBase64: pendingAvatarData } : {}),
             updatedAt: serverTimestamp()
           }
         : {
