@@ -73,6 +73,10 @@ service cloud.firestore {
              data.barterAccepted is bool &&
              data.approved is bool &&
              data.approvalStatus in ['pending', 'approved', 'rejected'] &&
+             (!('isVerified' in data) || data.isVerified is bool) &&
+             (!('rateRange' in data) || (data.rateRange is string && data.rateRange.size() <= 40)) &&
+             (!('followerRange' in data) || (data.followerRange is string && data.followerRange.size() <= 30)) &&
+             (!('contentLanguage' in data) || (data.contentLanguage is string && data.contentLanguage.size() <= 30)) &&
              (!('avatarBase64' in data) || (data.avatarBase64 is string && data.avatarBase64.size() <= 200000)) &&
              (!('coverKey' in data) || (data.coverKey is string && data.coverKey.size() <= 40)) &&
              isPastOrNow(data.createdAt) &&
@@ -91,6 +95,7 @@ service cloud.firestore {
              data.barterOffer is bool &&
              data.approved is bool &&
              data.approvalStatus in ['pending', 'approved', 'rejected'] &&
+             (!('isVerified' in data) || data.isVerified is bool) &&
              (!('address' in data) || (data.address is string && data.address.size() <= 200)) &&
              (!('avatarBase64' in data) || (data.avatarBase64 is string && data.avatarBase64.size() <= 200000)) &&
              (!('coverKey' in data) || (data.coverKey is string && data.coverKey.size() <= 40)) &&
@@ -126,6 +131,12 @@ service cloud.firestore {
              (!('proofScreenshotBase64' in data) || (data.proofScreenshotBase64 is string && data.proofScreenshotBase64.size() <= 220000)) &&
              (!('unlockedCreatorContact' in data) || (data.unlockedCreatorContact is string && data.unlockedCreatorContact.size() <= 300)) &&
              (!('unlockedShopContact' in data) || (data.unlockedShopContact is string && data.unlockedShopContact.size() <= 300)) &&
+             (!('dealStatus' in data) || (data.dealStatus in ['pending_review', 'unlocked', 'completed', 'refund_requested', 'refunded'])) &&
+             (!('refundRequested' in data) || data.refundRequested is bool) &&
+             (!('refundReason' in data) || (data.refundReason is string && data.refundReason.size() <= 300)) &&
+             (!('rated' in data) || data.rated is bool) &&
+             (!('ratingScore' in data) || (data.ratingScore is int && data.ratingScore >= 1 && data.ratingScore <= 5)) &&
+             (!('ratingReview' in data) || (data.ratingReview is string && data.ratingReview.size() <= 300)) &&
              (!('lastMessage' in data) || (data.lastMessage is string && data.lastMessage.size() <= 300)) &&
              isPastOrNow(data.createdAt) &&
              isPastOrNow(data.updatedAt);
@@ -250,8 +261,9 @@ service cloud.firestore {
                        incoming().userId == request.auth.uid &&
                        incoming().approved == false &&
                        incoming().approvalStatus == 'pending' &&
+                       (!('isVerified' in incoming()) || incoming().isVerified == false) &&
                        incoming().keys().hasAll(['userId', 'displayName', 'handleMasked', 'city', 'category', 'bio', 'followersCount', 'followersLabel', 'avgViewsCount', 'avgViewsLabel', 'startingPrice', 'barterAccepted', 'approved', 'approvalStatus', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'handleMasked', 'city', 'category', 'bio', 'followersCount', 'followersLabel', 'avgViewsCount', 'avgViewsLabel', 'startingPrice', 'barterAccepted', 'approved', 'approvalStatus', 'avatarBase64', 'coverKey', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'handleMasked', 'city', 'category', 'bio', 'followersCount', 'followersLabel', 'avgViewsCount', 'avgViewsLabel', 'startingPrice', 'barterAccepted', 'rateRange', 'followerRange', 'contentLanguage', 'approved', 'approvalStatus', 'isVerified', 'avatarBase64', 'coverKey', 'createdAt', 'updatedAt']) &&
                        isValidCreatorProfile(incoming());
       allow update: if isValidId(profileId) && isSignedIn() && isValidCreatorProfile(incoming()) && (
                        (isAdmin() &&
@@ -262,7 +274,8 @@ service cloud.firestore {
                         incoming().createdAt == existing().createdAt &&
                         incoming().approved == false &&
                         incoming().approvalStatus == 'pending' &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'handleMasked', 'city', 'category', 'bio', 'followersCount', 'followersLabel', 'avgViewsCount', 'avgViewsLabel', 'startingPrice', 'barterAccepted', 'approved', 'approvalStatus', 'avatarBase64', 'coverKey', 'updatedAt']))
+                        (!('isVerified' in incoming()) || incoming().isVerified == false) &&
+                        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'handleMasked', 'city', 'category', 'bio', 'followersCount', 'followersLabel', 'avgViewsCount', 'avgViewsLabel', 'startingPrice', 'barterAccepted', 'rateRange', 'followerRange', 'contentLanguage', 'approved', 'approvalStatus', 'isVerified', 'avatarBase64', 'coverKey', 'updatedAt']))
                     );
       allow delete: if isValidId(profileId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
     }
@@ -276,8 +289,9 @@ service cloud.firestore {
                        incoming().userId == request.auth.uid &&
                        incoming().approved == false &&
                        incoming().approvalStatus == 'pending' &&
+                       (!('isVerified' in incoming()) || incoming().isVerified == false) &&
                        incoming().keys().hasAll(['userId', 'shopName', 'city', 'category', 'campaignTitle', 'campaignOffer', 'budgetLabel', 'budgetAmount', 'barterOffer', 'approved', 'approvalStatus', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'shopName', 'city', 'category', 'address', 'campaignTitle', 'campaignOffer', 'budgetLabel', 'budgetAmount', 'barterOffer', 'approved', 'approvalStatus', 'avatarBase64', 'coverKey', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'shopName', 'city', 'category', 'address', 'campaignTitle', 'campaignOffer', 'budgetLabel', 'budgetAmount', 'barterOffer', 'approved', 'approvalStatus', 'isVerified', 'avatarBase64', 'coverKey', 'createdAt', 'updatedAt']) &&
                        isValidShopProfile(incoming());
       allow update: if isValidId(profileId) && isSignedIn() && isValidShopProfile(incoming()) && (
                        (isAdmin() &&
@@ -288,7 +302,8 @@ service cloud.firestore {
                         incoming().createdAt == existing().createdAt &&
                         incoming().approved == false &&
                         incoming().approvalStatus == 'pending' &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'city', 'category', 'address', 'campaignTitle', 'campaignOffer', 'budgetLabel', 'budgetAmount', 'barterOffer', 'approved', 'approvalStatus', 'avatarBase64', 'coverKey', 'updatedAt']))
+                        (!('isVerified' in incoming()) || incoming().isVerified == false) &&
+                        incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'city', 'category', 'address', 'campaignTitle', 'campaignOffer', 'budgetLabel', 'budgetAmount', 'barterOffer', 'approved', 'approvalStatus', 'isVerified', 'avatarBase64', 'coverKey', 'updatedAt']))
                     );
       allow delete: if isValidId(profileId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
     }
@@ -322,7 +337,7 @@ service cloud.firestore {
                        incoming().unlocked == false &&
                        incoming().unlockStatus == 'locked' &&
                        incoming().keys().hasAll(['creatorUserId', 'shopUserId', 'creatorName', 'shopName', 'initiatorUserId', 'initiatorRole', 'city', 'dealTitle', 'participantUids', 'unlocked', 'unlockStatus', 'unlockFee', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['creatorUserId', 'shopUserId', 'creatorName', 'shopName', 'creatorProfileId', 'shopProfileId', 'initiatorUserId', 'initiatorRole', 'city', 'dealTitle', 'participantUids', 'unlocked', 'unlockStatus', 'unlockFee', 'utrNumber', 'proofScreenshotBase64', 'unlockedCreatorContact', 'unlockedShopContact', 'lastMessage', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['creatorUserId', 'shopUserId', 'creatorName', 'shopName', 'creatorProfileId', 'shopProfileId', 'initiatorUserId', 'initiatorRole', 'city', 'dealTitle', 'participantUids', 'unlocked', 'unlockStatus', 'unlockFee', 'utrNumber', 'proofScreenshotBase64', 'unlockedCreatorContact', 'unlockedShopContact', 'dealStatus', 'refundRequested', 'refundReason', 'rated', 'ratingScore', 'ratingReview', 'lastMessage', 'createdAt', 'updatedAt']) &&
                        isValidDealChat(incoming());
       allow update: if isValidId(chatId) && isSignedIn() && isValidDealChat(incoming()) && (
                        (isAdmin() &&
@@ -339,7 +354,9 @@ service cloud.firestore {
                           (incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'updatedAt'])) ||
                           (existing().unlocked == false &&
                            incoming().unlockStatus == 'pending_verification' &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['utrNumber', 'proofScreenshotBase64', 'unlockStatus', 'lastMessage', 'updatedAt']))
+                           incoming().diff(existing()).affectedKeys().hasOnly(['utrNumber', 'proofScreenshotBase64', 'unlockStatus', 'dealStatus', 'lastMessage', 'updatedAt'])) ||
+                          (existing().unlocked == true &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['dealStatus', 'refundRequested', 'refundReason', 'rated', 'ratingScore', 'ratingReview', 'lastMessage', 'updatedAt']))
                         ))
                     );
       allow delete: if isValidId(chatId) && isAdmin();
@@ -404,6 +421,57 @@ service cloud.firestore {
                        isValidAppSettings(incoming()) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['unlockFee', 'upiId', 'adminDisplayName', 'refundPolicyText', 'qrCodeBase64', 'qrImageUrl', 'fcmEnabled', 'updatedAt']);
       allow delete: if false;
+    }
+    match /saved_items/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create, update: if isValidId(userId) && isOwner(userId) &&
+                               incoming().userId == request.auth.uid &&
+                               incoming().creatorIds is list && incoming().creatorIds.size() <= 200 &&
+                               incoming().shopIds is list && incoming().shopIds.size() <= 200 &&
+                               isPastOrNow(incoming().updatedAt);
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    match /ratings/{ratingId} {
+      allow get, list: if isSignedIn();
+      allow create: if isValidId(ratingId) && isSignedIn() &&
+                       incoming().reviewerUid == request.auth.uid &&
+                       incoming().chatId == ratingId &&
+                       incoming().creatorUserId is string && incoming().creatorUserId.size() >= 1 &&
+                       incoming().reviewerName is string && incoming().reviewerName.size() >= 1 && incoming().reviewerName.size() <= 80 &&
+                       incoming().score is int && incoming().score >= 1 && incoming().score <= 5 &&
+                       incoming().review is string && incoming().review.size() <= 300 &&
+                       isPastOrNow(incoming().createdAt) &&
+                       exists(/databases/$(database)/documents/chats/$(ratingId)) &&
+                       get(/databases/$(database)/documents/chats/$(ratingId)).data.unlocked == true &&
+                       get(/databases/$(database)/documents/chats/$(ratingId)).data.shopUserId == request.auth.uid;
+      allow update, delete: if isValidId(ratingId) && isAdmin();
+    }
+
+    match /refundRequests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() &&
+                    (isAdmin() || existing().requesterId == request.auth.uid);
+      allow list: if isSignedIn() &&
+                     (isAdmin() || resource.data.requesterId == request.auth.uid);
+      allow create: if isValidId(requestId) && isSignedIn() &&
+                       incoming().requesterId == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       incoming().chatId is string && incoming().chatId.size() >= 1 &&
+                       incoming().requesterName is string && incoming().requesterName.size() >= 1 && incoming().requesterName.size() <= 80 &&
+                       incoming().targetName is string && incoming().targetName.size() >= 1 && incoming().targetName.size() <= 80 &&
+                       incoming().city is string && incoming().city.size() >= 1 && incoming().city.size() <= 60 &&
+                       incoming().amount is int && incoming().amount >= 0 && incoming().amount <= 100000 &&
+                       incoming().reason is string && incoming().reason.size() >= 3 && incoming().reason.size() <= 400 &&
+                       isPastOrNow(incoming().createdAt) &&
+                       isPastOrNow(incoming().updatedAt) &&
+                       exists(/databases/$(database)/documents/chats/$(incoming().chatId)) &&
+                       get(/databases/$(database)/documents/chats/$(incoming().chatId)).data.unlocked == true &&
+                       request.auth.uid in get(/databases/$(database)/documents/chats/$(incoming().chatId)).data.participantUids;
+      allow update: if isValidId(requestId) && isAdmin() &&
+                       incoming().status in ['pending', 'approved', 'rejected', 'refunded'] &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(requestId) && isAdmin();
     }
   }
 }
