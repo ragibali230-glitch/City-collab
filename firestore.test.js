@@ -181,6 +181,26 @@ test("Creator & Shop profiles: owner submits pending; cannot self-approve; only 
   await assertSucceeds(
     shopDb.collection("creator_profiles").where("approved", "==", true).get()
   );
+
+  // Approved creator CAN edit bio and typed follower count quietly while keeping approval intact
+  await assertSucceeds(
+    creatorDb.collection("creator_profiles").doc("cp_1").update({
+      bio: "Updated bio in Bettiah",
+      followersCount: 1500,
+      followersLabel: "1.5K",
+      followerRange: "1.5K",
+      updatedAt: pastDate(250),
+    })
+  );
+
+  // Approved creator CANNOT modify approval fields directly
+  await assertFails(
+    creatorDb.collection("creator_profiles").doc("cp_1").update({
+      approved: false,
+      approvalStatus: "pending",
+      updatedAt: pastDate(100),
+    })
+  );
 });
 
 test("Private contacts PII vault: strictly owner and admin only", async () => {

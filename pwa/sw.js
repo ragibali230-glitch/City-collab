@@ -1,4 +1,4 @@
-const CACHE_NAME = "citycollab-pwa-v9";
+const CACHE_NAME = "citycollab-pwa-v10";
 
 const STATIC_SHELL = [
   "./",

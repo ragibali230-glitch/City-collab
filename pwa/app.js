@@ -80,7 +80,6 @@ const BELL_ICON_SVG = `
 </svg>`;
 
 const RATE_RANGES = ["Under ₹500", "₹500–₹1,500", "₹1,500–₹3,000", "₹3,000+"];
-const FOLLOWER_RANGES = ["1K–5K", "5K–10K", "10K–50K", "50K+"];
 const CONTENT_LANGUAGES = ["Hindi", "Bhojpuri", "English", "Hinglish"];
 
 const VERIFIED_TICK_SVG = `
@@ -103,11 +102,10 @@ function isProfileVerified(profile) {
   return String(profile.approvalStatus || "").toLowerCase() === "approved" || profile.approved === true;
 }
 
-function renderAvatarWithTick(innerHtml, verified, extraClass = "") {
+function renderAvatarWithTick(innerHtml, _verified, extraClass = "") {
   return `
     <div class="avatar-tick-wrap ${extraClass}">
       <div class="avatar">${innerHtml}</div>
-      ${verified ? `<span class="avatar-blue-tick" aria-label="Verified">${VERIFIED_TICK_SVG}</span>` : ""}
     </div>`;
 }
 
@@ -270,6 +268,25 @@ function compactNum(n) {
   return String(num);
 }
 
+function parseFollowerInput(raw) {
+  const trimmed = String(raw || "").trim().replace(/\s+/g, " ");
+  if (!trimmed) return { count: 0, label: "0" };
+  const clean = trimmed.replace(/,/g, "");
+  const m = clean.match(/^(\d+(?:\.\d+)?)\s*([kKmM])?$/);
+  let count = 0;
+  if (m) {
+    const base = parseFloat(m[1]);
+    const suf = (m[2] || "").toLowerCase();
+    const mult = suf === "m" ? 1000000 : suf === "k" ? 1000 : 1;
+    count = Math.round(base * mult);
+  } else {
+    const digits = clean.replace(/[^\d.]/g, "");
+    count = Math.round(parseFloat(digits) || 0);
+  }
+  count = Math.max(0, Math.min(100000000, Number.isFinite(count) ? count : 0));
+  return { count, label: trimmed.slice(0, 20) || compactNum(count) };
+}
+
 function maskHandle(raw) {
   const clean = String(raw || "")
     .trim()
@@ -338,21 +355,25 @@ function playSuccessChime() {
   } catch (_) {}
 }
 
-function showSubmissionSuccessModal(roleLabel = "Profile") {
+function showSubmissionSuccessModal(roleLabel = "Profile", isEdit = false) {
   const modalRoot = document.getElementById("modal-root");
   if (!modalRoot) return;
   playSuccessChime();
+  const title = isEdit ? "Profile Updated!" : "Successfully Submitted!";
+  const sub = isEdit
+    ? `Your ${esc(roleLabel.toLowerCase())} profile changes have been saved quietly. Your current approval status stays unchanged.`
+    : `Your ${esc(roleLabel.toLowerCase())} profile is under review. You’ll receive your Verified Blue Tick as soon as Admin approves it.`;
   modalRoot.innerHTML = `
     <div class="modal-backdrop success-backdrop" id="success-backdrop">
-      <div class="modal-sheet success-sheet" role="dialog" aria-modal="true" aria-label="Successfully submitted">
+      <div class="modal-sheet success-sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}">
         <div class="success-tick-ring">
           <svg class="success-tick-svg" viewBox="0 0 64 64" aria-hidden="true">
             <circle class="success-tick-circle" cx="32" cy="32" r="28" fill="#16A34A"/>
             <path class="success-tick-check" d="M20 33.5l8.2 8.2L44.5 24" fill="none" stroke="#FFFFFF" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </div>
-        <h2 class="success-title">Successfully Submitted!</h2>
-        <p class="success-sub">Your ${esc(roleLabel.toLowerCase())} profile is under review. You’ll receive your Verified Blue Tick as soon as Admin approves it.</p>
+        <h2 class="success-title">${esc(title)}</h2>
+        <p class="success-sub">${sub}</p>
         <button class="btn btn-emerald btn-block" id="success-dashboard-btn" type="button">Return to Dashboard</button>
       </div>
     </div>`;
@@ -1625,7 +1646,6 @@ function renderShopBanner(shop) {
     return `
       <div class="banner-wrap">
         <img src="${esc(shop.avatarBase64)}" alt="${esc(shop.shopName || "Shop")} storefront"/>
-        ${verified ? `<div class="banner-badge-tr">${VERIFIED_BADGE_HTML("Verified")}</div>` : ""}
         <div class="banner-chip-bl">${esc(shop.city || "")} · ${esc(shop.category || "")}</div>
       </div>`;
   }
@@ -1634,7 +1654,6 @@ function renderShopBanner(shop) {
     <div class="auto-storefront ${tone}">
       <div class="auto-storefront-icon">${STOREFRONT_ICON_SVG}</div>
       <h3 class="auto-storefront-name">${esc(shop.shopName || "Local Business")}</h3>
-      ${verified ? `<div class="banner-badge-tr">${VERIFIED_BADGE_HTML("Verified")}</div>` : ""}
       <div class="banner-chip-bl">${esc(shop.city || "")} · ${esc(shop.category || "")}</div>
     </div>`;
 }
@@ -1727,16 +1746,10 @@ function renderFeed() {
           return `
         <article class="card">
           <div class="card-top">
-            ${renderAvatarWithTick(esc(initialsOf(c.displayName)), verified)}
+            ${renderAvatarWithTick(esc(initialsOf(c.displayName)), false)}
             <div class="card-head-text">
-              <div class="name-with-tick">
-                <h3 class="card-name">${esc(c.displayName)}</h3>
-                ${verified ? VERIFIED_TICK_SVG : ""}
-              </div>
-              <div class="card-sub name-with-tick">
-                <span>${esc(c.handleMasked)}</span>
-                ${verified ? VERIFIED_TICK_SVG : ""}
-              </div>
+              <h3 class="card-name">${esc(c.displayName)}</h3>
+              <div class="card-sub">${esc(c.handleMasked)}</div>
             </div>
             <button class="heart-btn ${saved ? "saved" : ""}" data-save-kind="creator" data-save-id="${esc(c.id)}" type="button" aria-label="${saved ? "Remove from saved" : "Save creator"}">
               ${HEART_SVG(saved)}
@@ -1748,13 +1761,13 @@ function renderFeed() {
             <strong class="creator-rate-value">${esc(creatorRateLabel)}</strong>
           </div>
           <div class="stats-grid">
-            <div class="stat-tile"><div class="stat-label">Followers</div><div class="stat-value">${esc(c.followerRange || c.followersLabel)}</div></div>
+            <div class="stat-tile"><div class="stat-label">Followers</div><div class="stat-value">${esc(c.followersLabel || c.followerRange || "0")}</div></div>
             <div class="stat-tile"><div class="stat-label">Avg. Views</div><div class="stat-value">${esc(c.avgViewsLabel)}</div></div>
             <div class="stat-tile"><div class="stat-label">Category</div><div class="stat-value">${esc(c.category)}</div></div>
             <div class="stat-tile"><div class="stat-label">City</div><div class="stat-value">${esc(c.city)}</div></div>
           </div>
           <div class="pill-row">
-            ${verified ? `<span class="pill pill-blue">Verified</span>` : ""}
+            ${verified ? VERIFIED_BADGE_HTML("Verified by Admin") : ""}
             ${rating.count > 0 ? `<span class="pill pill-amber">★ ${rating.avg.toFixed(1)} (${rating.count})</span>` : ""}
             ${c.contentLanguage ? `<span class="pill pill-slate">${esc(c.contentLanguage)}</span>` : ""}
             ${c.barterAccepted ? `<span class="pill pill-slate">Barter Accepted</span>` : ""}
@@ -1772,14 +1785,11 @@ function renderFeed() {
             <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">
               ${renderAvatarWithTick(
                 s.avatarBase64 ? `<img src="${esc(s.avatarBase64)}" alt="${esc(s.shopName)}"/>` : esc(initialsOf(s.shopName)),
-                verified,
+                false,
                 "avatar-sm"
               )}
               <div style="min-width:0;flex:1;">
-                <div class="name-with-tick" style="font-size:12px;font-weight:700;color:var(--emerald-dark);">
-                  <span>${esc(s.shopName)}</span>
-                  ${verified ? VERIFIED_TICK_SVG : ""}
-                </div>
+                <div style="font-size:12px;font-weight:700;color:var(--emerald-dark);">${esc(s.shopName)}</div>
                 <h3 class="card-name" style="margin-top:2px;">${esc(s.campaignTitle)}</h3>
               </div>
               <button class="heart-btn ${saved ? "saved" : ""}" data-save-kind="shop" data-save-id="${esc(s.id)}" type="button" aria-label="${saved ? "Remove from saved" : "Save shop"}">
@@ -1790,7 +1800,7 @@ function renderFeed() {
             <p class="card-bio">${esc(s.campaignOffer)}</p>
             <div class="pill-row" style="margin-bottom:12px;">
               <span class="pill ${s.barterOffer && !s.budgetAmount ? "pill-amber" : "pill-emerald"}">${esc(s.budgetLabel)}</span>
-              ${verified ? `<span class="pill pill-blue">Verified</span>` : ""}
+              ${verified ? VERIFIED_BADGE_HTML("Verified by Admin") : ""}
               <span class="pill pill-slate">Escrow Protected</span>
             </div>
             <button class="btn btn-emerald btn-block" data-apply="${esc(s.id)}" type="button">Apply / Talk to Admin</button>
@@ -1820,14 +1830,11 @@ function renderChats() {
         <div class="dark-header">
           <div class="chat-header-row">
             <button class="back-btn" id="chat-back" type="button" aria-label="Back">←</button>
-            ${renderAvatarWithTick(otherImg, chat.unlocked && otherVerified, "avatar-sm")}
+            ${renderAvatarWithTick(otherImg, false, "avatar-sm")}
             <div style="flex:1;min-width:0;">
               <div style="font-weight:700;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(chat.dealTitle)}</div>
-              <div class="name-with-tick" style="font-size:11px;color:var(--slate-400);">
-                <span>${esc(chat.shopName)}</span>${chat.unlocked && isProfileVerified(shProf) ? VERIFIED_TICK_SVG : ""}
-                <span>↔</span>
-                <span>${esc(chat.creatorName)}</span>${chat.unlocked && isProfileVerified(crProf) ? VERIFIED_TICK_SVG : ""}
-                <span>· ${esc(chat.city)}</span>
+              <div style="font-size:11px;color:var(--slate-400);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                ${esc(chat.shopName)} ↔ ${esc(chat.creatorName)} · ${esc(chat.city)}
               </div>
             </div>
             <span class="pill ${statusInfo.cls}">${esc(statusInfo.label)}</span>
@@ -1836,6 +1843,7 @@ function renderChats() {
         ${chat.unlocked ? `
           <div class="chat-banner unlocked">
             <strong>🔓 Direct Chat Unlocked · Verified Contacts</strong>
+            ${otherVerified ? `<div style="margin-top:6px;">${VERIFIED_BADGE_HTML("Verified by Admin")}</div>` : ""}
             ${chat.unlockedCreatorContact ? `<div style="margin-top:4px;">Creator: ${esc(chat.unlockedCreatorContact)}</div>` : ""}
             ${chat.unlockedShopContact ? `<div>Shop: ${esc(chat.unlockedShopContact)}</div>` : ""}
             ${chat.rated ? `<div style="margin-top:6px;font-weight:700;color:#B45309;">Rated ${esc(chat.ratingScore)}/5 ★ ${chat.ratingReview ? `· "${esc(chat.ratingReview)}"` : ""}</div>` : ""}
@@ -1937,7 +1945,7 @@ function renderProfile() {
   const creatorRateLabel = p?.rateRange || (p?.startingPrice != null ? `₹${p.startingPrice}+` : "—");
 
   const summaryStatusHtml = verified
-    ? `<span class="badge-admin-pill badge-verified-blue">${VERIFIED_TICK_SVG} Verified Profile</span>`
+    ? VERIFIED_BADGE_HTML("Verified by Admin")
     : `<span class="pill pill-amber">Submitted Successfully • Pending Admin Approval</span>`;
 
   return `
@@ -1946,23 +1954,23 @@ function renderProfile() {
       ${!isCreator ? `
         <div class="card card-flush">
           ${previewImg
-            ? `<div class="banner-wrap"><img src="${esc(previewImg)}" alt="${esc(previewShopName)}"/>${verified ? `<div class="banner-badge-tr">${VERIFIED_BADGE_HTML("Verified Profile")}</div>` : ""}</div>`
-            : `<div class="auto-storefront"><div class="auto-storefront-icon">${STOREFRONT_ICON_SVG}</div><h3 class="auto-storefront-name">${esc(previewShopName)}</h3>${verified ? `<div class="banner-badge-tr">${VERIFIED_BADGE_HTML("Verified Profile")}</div>` : ""}<div class="banner-chip-bl">Auto-Storefront Preview</div></div>`}
+            ? `<div class="banner-wrap"><img src="${esc(previewImg)}" alt="${esc(previewShopName)}"/></div>`
+            : `<div class="auto-storefront"><div class="auto-storefront-icon">${STOREFRONT_ICON_SVG}</div><h3 class="auto-storefront-name">${esc(previewShopName)}</h3><div class="banner-chip-bl">Auto-Storefront Preview</div></div>`}
           <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;">
-            ${renderAvatarWithTick(previewImg ? `<img src="${esc(previewImg)}" alt="${esc(previewShopName)}"/>` : esc(initialsOf(previewShopName)), verified)}
+            ${renderAvatarWithTick(previewImg ? `<img src="${esc(previewImg)}" alt="${esc(previewShopName)}"/>` : esc(initialsOf(previewShopName)), false)}
             <div style="flex:1;min-width:0;">
-              <div class="name-with-tick"><strong style="font-size:15px;">${esc(previewShopName)}</strong>${verified ? VERIFIED_TICK_SVG : ""}</div>
-              <div class="name-with-tick" style="font-size:12px;color:var(--slate-500);margin-top:2px;"><span>${esc(handleOrId)}</span>${verified ? VERIFIED_TICK_SVG : ""}</div>
-              <div style="margin-top:6px;">${profileExists ? summaryStatusHtml : `<span style="font-size:12px;color:var(--slate-500);">Submit profile to get Blue Tick</span>`}</div>
+              <div><strong style="font-size:15px;">${esc(previewShopName)}</strong></div>
+              <div style="font-size:12px;color:var(--slate-500);margin-top:2px;">${esc(handleOrId)}</div>
+              <div style="margin-top:6px;">${profileExists ? summaryStatusHtml : `<span style="font-size:12px;color:var(--slate-500);">Submit profile to get verified by Admin</span>`}</div>
             </div>
           </div>
         </div>` : `
         <div class="card" style="display:flex;align-items:center;gap:12px;">
-          ${renderAvatarWithTick(esc(initialsOf(name)), verified)}
+          ${renderAvatarWithTick(esc(initialsOf(name)), false)}
           <div style="flex:1;min-width:0;">
-            <div class="name-with-tick"><strong style="font-size:15px;">${esc(name || "Creator")}</strong>${verified ? VERIFIED_TICK_SVG : ""}</div>
-            <div class="name-with-tick" style="font-size:12px;color:var(--slate-500);margin-top:2px;"><span>${esc(handleOrId)}</span>${verified ? VERIFIED_TICK_SVG : ""}</div>
-            <div style="margin-top:6px;">${profileExists ? summaryStatusHtml : `<span style="font-size:12px;color:var(--slate-500);">Submit profile to get Blue Tick</span>`}</div>
+            <div><strong style="font-size:15px;">${esc(name || "Creator")}</strong></div>
+            <div style="font-size:12px;color:var(--slate-500);margin-top:2px;">${esc(handleOrId)}</div>
+            <div style="margin-top:6px;">${profileExists ? summaryStatusHtml : `<span style="font-size:12px;color:var(--slate-500);">Submit profile to get verified by Admin</span>`}</div>
           </div>
         </div>`}
 
@@ -1975,7 +1983,7 @@ function renderProfile() {
               <div class="stat-tile"><div class="stat-label">City</div><div class="stat-value">${esc(p?.city || "—")}</div></div>
               <div class="stat-tile"><div class="stat-label">Category</div><div class="stat-value">${esc(p?.category || "—")}</div></div>
               <div class="stat-tile"><div class="stat-label">Rate Range</div><div class="stat-value">${esc(creatorRateLabel)}</div></div>
-              <div class="stat-tile"><div class="stat-label">Followers</div><div class="stat-value">${esc(p?.followerRange || p?.followersLabel || "—")}</div></div>
+              <div class="stat-tile"><div class="stat-label">Followers</div><div class="stat-value">${esc(p?.followersLabel || p?.followerRange || "—")}</div></div>
               <div class="stat-tile"><div class="stat-label">Avg. Views</div><div class="stat-value">${esc(p?.avgViewsLabel || "—")}</div></div>
               <div class="stat-tile"><div class="stat-label">Language</div><div class="stat-value">${esc(p?.contentLanguage || "—")}</div></div>
             </div>
@@ -2044,13 +2052,6 @@ function renderProfile() {
               </select>
               <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
             </div>
-            <label class="field-label">Follower Range</label>
-            <div class="select-wrap">
-              <select id="prof-follower-range" class="field-select" aria-label="Follower range">
-                ${FOLLOWER_RANGES.map((f) => `<option value="${esc(f)}" ${(p?.followerRange || FOLLOWER_RANGES[1]) === f ? "selected" : ""}>${esc(f)}</option>`).join("")}
-              </select>
-              <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-            </div>
             <label class="field-label">Content Language</label>
             <div class="select-wrap">
               <select id="prof-language" class="field-select" aria-label="Content language">
@@ -2059,7 +2060,7 @@ function renderProfile() {
               <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
             </div>
             <div class="row-2">
-              <div><label class="field-label">Exact Followers</label><input id="prof-followers" class="field-input" type="number" min="0" value="${esc(p?.followersCount || "")}" placeholder="12500"/></div>
+              <div><label class="field-label">Followers Count *</label><input id="prof-followers" class="field-input" type="text" maxlength="20" value="${esc(p?.followersLabel || p?.followerRange || "")}" placeholder="e.g. 500, 1.2K, 5K"/></div>
               <div><label class="field-label">Avg Views</label><input id="prof-views" class="field-input" type="number" min="0" value="${esc(p?.avgViewsCount || "")}" placeholder="4800"/></div>
             </div>` : `
             <label class="field-label">Offer / Deliverables *</label>
@@ -2081,7 +2082,7 @@ function renderProfile() {
 
           <div style="display:flex;gap:8px;margin-top:14px;">
             ${profileExists ? `<button class="btn btn-outline" id="cancel-edit-profile-bottom-btn" type="button" style="flex:0 0 auto;">Cancel</button>` : ""}
-            <button class="btn btn-emerald btn-block" id="save-profile-btn" type="button">${profileExists ? "Save & Resubmit" : "Submit for Blue Tick Verification"}</button>
+            <button class="btn btn-emerald btn-block" id="save-profile-btn" type="button">${profileExists ? "Save Changes" : "Submit for Admin Verification"}</button>
           </div>
         </div>`}
 
@@ -2120,14 +2121,14 @@ function renderAdmin() {
         const verified = isProfileVerified(c);
         return `<div class="card">
           <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;">
-            ${renderAvatarWithTick(esc(initialsOf(c.displayName)), verified, "avatar-sm")}
+            ${renderAvatarWithTick(esc(initialsOf(c.displayName)), false, "avatar-sm")}
             <div style="flex:1;min-width:0;">
-              <div class="name-with-tick"><strong>${esc(c.displayName)}</strong>${verified ? VERIFIED_TICK_SVG : ""}</div>
-              <div class="name-with-tick" style="font-size:11px;color:var(--slate-500);"><span>${esc(c.handleMasked || c.id)}</span>${verified ? VERIFIED_TICK_SVG : ""}</div>
-              <div style="font-size:11.5px;color:var(--slate-500);">${esc(c.city)} · ${esc(c.category)} · ${esc(c.followerRange || c.followersLabel)}${c.contentLanguage ? ` · ${esc(c.contentLanguage)}` : ""}</div>
+              <div><strong>${esc(c.displayName)}</strong></div>
+              <div style="font-size:11px;color:var(--slate-500);">${esc(c.handleMasked || c.id)}</div>
+              <div style="font-size:11.5px;color:var(--slate-500);">${esc(c.city)} · ${esc(c.category)} · ${esc(c.followersLabel || c.followerRange || "0")}${c.contentLanguage ? ` · ${esc(c.contentLanguage)}` : ""}</div>
               <div style="font-size:11.5px;color:var(--emerald-deep);margin-top:2px;">Rate: ${esc(c.rateRange || `₹${c.startingPrice || 0}+`)}</div>
             </div>
-            ${verified ? VERIFIED_BADGE_HTML("Approved") : `<span class="pill pill-amber">Pending</span>`}
+            ${verified ? VERIFIED_BADGE_HTML("Verified by Admin") : `<span class="pill pill-amber">Pending</span>`}
           </div>
           ${priv ? `<div style="font-size:11.5px;color:var(--slate-700);margin-top:8px;background:var(--slate-100);padding:8px 10px;border-radius:10px;">📞 ${esc(priv.phone || "—")} · 🔗 ${esc(priv.socialUrl || "—")}</div>` : ""}
           <div class="row-2" style="margin-top:10px;">
@@ -2148,15 +2149,15 @@ function renderAdmin() {
         const verified = isProfileVerified(s);
         return `<div class="card">
           <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;">
-            ${renderAvatarWithTick(s.avatarBase64 ? `<img src="${esc(s.avatarBase64)}" alt="${esc(s.shopName)}"/>` : esc(initialsOf(s.shopName)), verified, "avatar-sm")}
+            ${renderAvatarWithTick(s.avatarBase64 ? `<img src="${esc(s.avatarBase64)}" alt="${esc(s.shopName)}"/>` : esc(initialsOf(s.shopName)), false, "avatar-sm")}
             <div style="flex:1;min-width:0;">
-              <div class="name-with-tick"><strong>${esc(s.shopName)}</strong>${verified ? VERIFIED_TICK_SVG : ""}</div>
-              <div class="name-with-tick" style="font-size:11px;color:var(--slate-500);"><span>ID: ${esc(String(s.id).slice(0, 14))}</span>${verified ? VERIFIED_TICK_SVG : ""}</div>
+              <div><strong>${esc(s.shopName)}</strong></div>
+              <div style="font-size:11px;color:var(--slate-500);">ID: ${esc(String(s.id).slice(0, 14))}</div>
               <div style="font-size:11.5px;color:var(--slate-500);">${esc(s.campaignTitle)} · ${esc(s.city)} · ${esc(s.category)}</div>
               <div style="font-size:11.5px;color:var(--emerald-deep);margin-top:2px;">Budget: ${esc(s.budgetLabel || "—")}</div>
               ${s.address ? `<div style="font-size:11.5px;color:var(--slate-500);">📍 ${esc(s.address)}</div>` : ""}
             </div>
-            ${verified ? VERIFIED_BADGE_HTML("Approved") : `<span class="pill pill-amber">Pending</span>`}
+            ${verified ? VERIFIED_BADGE_HTML("Verified by Admin") : `<span class="pill pill-amber">Pending</span>`}
           </div>
           ${priv ? `<div style="font-size:11.5px;color:var(--slate-700);margin-top:8px;background:var(--slate-100);padding:8px 10px;border-radius:10px;">📞 ${esc(priv.phone || "—")} · 🔗 ${esc(priv.socialUrl || "—")}</div>` : ""}
           <div class="row-2" style="margin-top:10px;">
@@ -2661,6 +2662,18 @@ function bindMain() {
       const ref = doc(fb.db, col, docId);
       const exists = (await getDoc(ref)).exists();
 
+      const isNewProfile = !exists;
+      const parsedFollowers = isCr ? parseFollowerInput(document.getElementById("prof-followers")?.value) : null;
+      const pendingFields = isNewProfile
+        ? {
+            approved: false,
+            isVerified: false,
+            status: "pending",
+            approvalStatus: "pending",
+            verificationStatus: "pending"
+          }
+        : {};
+
       const payload = isCr
         ? {
             displayName: name.slice(0, 80),
@@ -2668,20 +2681,16 @@ function bindMain() {
             city: city.slice(0, 60),
             category: cat.slice(0, 60),
             bio: title.slice(0, 300),
-            followersCount: Math.max(0, Math.round(Number(document.getElementById("prof-followers")?.value) || 0)),
-            followersLabel: compactNum(document.getElementById("prof-followers")?.value),
+            followersCount: parsedFollowers.count,
+            followersLabel: parsedFollowers.label,
             avgViewsCount: Math.max(0, Math.round(Number(document.getElementById("prof-views")?.value) || 0)),
             avgViewsLabel: compactNum(document.getElementById("prof-views")?.value),
             startingPrice: price,
             barterAccepted: barter,
             rateRange: String(document.getElementById("prof-rate-range")?.value || RATE_RANGES[1]).slice(0, 40),
-            followerRange: String(document.getElementById("prof-follower-range")?.value || FOLLOWER_RANGES[1]).slice(0, 30),
+            followerRange: parsedFollowers.label,
             contentLanguage: String(document.getElementById("prof-language")?.value || CONTENT_LANGUAGES[0]).slice(0, 30),
-            approved: false,
-            isVerified: false,
-            status: "pending",
-            approvalStatus: "pending",
-            verificationStatus: "pending",
+            ...pendingFields,
             updatedAt: serverTimestamp()
           }
         : {
@@ -2694,11 +2703,7 @@ function bindMain() {
             budgetLabel: barter && price === 0 ? "Free Product Barter" : barter ? `₹${price} + Barter` : `₹${price} Paid`,
             budgetAmount: price,
             barterOffer: barter,
-            approved: false,
-            isVerified: false,
-            status: "pending",
-            approvalStatus: "pending",
-            verificationStatus: "pending",
+            ...pendingFields,
             ...(pendingAvatarData ? { avatarBase64: pendingAvatarData } : {}),
             updatedAt: serverTimestamp()
           };
@@ -2731,7 +2736,7 @@ function bindMain() {
       state.showOnboardingPrompt = false;
       state.editingProfile = false;
       render();
-      showSubmissionSuccessModal(isCr ? "Creator" : "Shop");
+      showSubmissionSuccessModal(isCr ? "Creator" : "Shop", !isNewProfile);
     } catch (err) {
       showToast(err?.message || "Could not save profile.");
     }

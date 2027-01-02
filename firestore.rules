@@ -280,12 +280,12 @@ service cloud.firestore {
                        (existing().userId == request.auth.uid &&
                         incoming().userId == existing().userId &&
                         incoming().createdAt == existing().createdAt &&
-                        incoming().approved == false &&
-                        incoming().approvalStatus == 'pending' &&
-                        (!('status' in incoming()) || incoming().status == 'pending') &&
-                        (!('verificationStatus' in incoming()) || incoming().verificationStatus == 'pending') &&
-                        (!('isVerified' in incoming()) || incoming().isVerified == false) &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'handleMasked', 'city', 'category', 'bio', 'followersCount', 'followersLabel', 'avgViewsCount', 'avgViewsLabel', 'startingPrice', 'barterAccepted', 'rateRange', 'followerRange', 'contentLanguage', 'approved', 'approvalStatus', 'status', 'verificationStatus', 'isVerified', 'avatarBase64', 'coverKey', 'updatedAt']))
+                        incoming().approved == existing().approved &&
+                        incoming().approvalStatus == existing().approvalStatus &&
+                        incoming().get('status', 'pending') == existing().get('status', 'pending') &&
+                        incoming().get('verificationStatus', 'pending') == existing().get('verificationStatus', 'pending') &&
+                        incoming().get('isVerified', false) == existing().get('isVerified', false) &&
+                        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'handleMasked', 'city', 'category', 'bio', 'followersCount', 'followersLabel', 'avgViewsCount', 'avgViewsLabel', 'startingPrice', 'barterAccepted', 'rateRange', 'followerRange', 'contentLanguage', 'avatarBase64', 'coverKey', 'updatedAt']))
                     );
       allow delete: if isValidId(profileId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
     }
@@ -312,12 +312,12 @@ service cloud.firestore {
                        (existing().userId == request.auth.uid &&
                         incoming().userId == existing().userId &&
                         incoming().createdAt == existing().createdAt &&
-                        incoming().approved == false &&
-                        incoming().approvalStatus == 'pending' &&
-                        (!('status' in incoming()) || incoming().status == 'pending') &&
-                        (!('verificationStatus' in incoming()) || incoming().verificationStatus == 'pending') &&
-                        (!('isVerified' in incoming()) || incoming().isVerified == false) &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'city', 'category', 'address', 'campaignTitle', 'campaignOffer', 'budgetLabel', 'budgetAmount', 'barterOffer', 'approved', 'approvalStatus', 'status', 'verificationStatus', 'isVerified', 'avatarBase64', 'coverKey', 'updatedAt']))
+                        incoming().approved == existing().approved &&
+                        incoming().approvalStatus == existing().approvalStatus &&
+                        incoming().get('status', 'pending') == existing().get('status', 'pending') &&
+                        incoming().get('verificationStatus', 'pending') == existing().get('verificationStatus', 'pending') &&
+                        incoming().get('isVerified', false) == existing().get('isVerified', false) &&
+                        incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'city', 'category', 'address', 'campaignTitle', 'campaignOffer', 'budgetLabel', 'budgetAmount', 'barterOffer', 'avatarBase64', 'coverKey', 'updatedAt']))
                     );
       allow delete: if isValidId(profileId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
     }
