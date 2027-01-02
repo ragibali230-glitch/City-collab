@@ -158,6 +158,7 @@ const state = {
   showSavedOnly: false,
   searchQuery: "",
   activeTab: "feed",
+  editingProfile: false,
   adminTab: 0,
   openChatId: null,
   cities: [],
@@ -566,7 +567,7 @@ function visibleNotifications() {
           subTag: "Admin Alert",
           timeMs: safeTimestampMs(r.createdAt),
           actionTab: "admin",
-          actionAdminTab: 2
+          actionAdminTab: 3
         });
       });
 
@@ -581,7 +582,7 @@ function visibleNotifications() {
           subTag: "Admin Alert",
           timeMs: safeTimestampMs(r.createdAt),
           actionTab: "admin",
-          actionAdminTab: 2
+          actionAdminTab: 3
         });
       });
 
@@ -611,7 +612,7 @@ function visibleNotifications() {
           subTag: "Admin Alert",
           timeMs: safeTimestampMs(s.createdAt || s.updatedAt),
           actionTab: "admin",
-          actionAdminTab: 0
+          actionAdminTab: 1
         });
       });
   }
@@ -1758,9 +1759,8 @@ function renderFeed() {
             ${c.contentLanguage ? `<span class="pill pill-slate">${esc(c.contentLanguage)}</span>` : ""}
             ${c.barterAccepted ? `<span class="pill pill-slate">Barter Accepted</span>` : ""}
           </div>
-          <div class="lock-strip">🔒 Real Instagram/YouTube link &amp; WhatsApp stay hidden until unlock. <strong style="color:var(--slate-800);">₹${fee} to unlock direct contact &amp; chat.</strong></div>
-          <button class="btn btn-emerald btn-block" data-hire="${esc(c.id)}" type="button">View Details / Chat</button>
-          <p class="trust-microcopy">${esc(trustCopy())}</p>
+          <div class="lock-strip">🔒 Real Instagram/YouTube link &amp; WhatsApp stay hidden until chat is unlocked.</div>
+          <button class="btn btn-emerald btn-block" data-hire="${esc(c.id)}" type="button">Hire Creator • ${esc(creatorRateLabel)}</button>
         </article>`;
         }).join("") : items.map((s) => {
           const verified = isProfileVerified(s);
@@ -1928,10 +1928,17 @@ function renderProfile() {
   const previewShopName = name || "Your Shop Name";
   const previewImg = pendingAvatarData || p?.avatarBase64 || "";
   const verified = isProfileVerified(p);
+  const profileExists = Boolean(p);
+  const showForm = !profileExists || state.editingProfile;
   const handleOrId = isCreator
     ? (p?.handleMasked || `@${String(state.authUser?.uid || "creator").slice(0, 8)}`)
     : `ID: ${String(p?.id || state.authUser?.uid || "").slice(0, 12)}`;
   const waUrl = supportWhatsappUrl();
+  const creatorRateLabel = p?.rateRange || (p?.startingPrice != null ? `₹${p.startingPrice}+` : "—");
+
+  const summaryStatusHtml = verified
+    ? `<span class="badge-admin-pill badge-verified-blue">${VERIFIED_TICK_SVG} Verified Profile</span>`
+    : `<span class="pill pill-amber">Submitted Successfully • Pending Admin Approval</span>`;
 
   return `
     ${renderHeader(isCreator ? "Creator Profile" : "Shop / Business Profile", state.authUser?.email || "", true)}
@@ -1939,18 +1946,15 @@ function renderProfile() {
       ${!isCreator ? `
         <div class="card card-flush">
           ${previewImg
-            ? `<div class="banner-wrap"><img src="${esc(previewImg)}" alt="${esc(previewShopName)}"/>${verified ? `<div class="banner-badge-tr">${VERIFIED_BADGE_HTML("Verified")}</div>` : ""}</div>`
-            : `<div class="auto-storefront"><div class="auto-storefront-icon">${STOREFRONT_ICON_SVG}</div><h3 class="auto-storefront-name">${esc(previewShopName)}</h3>${verified ? `<div class="banner-badge-tr">${VERIFIED_BADGE_HTML("Verified")}</div>` : ""}<div class="banner-chip-bl">Auto-Storefront Preview</div></div>`}
+            ? `<div class="banner-wrap"><img src="${esc(previewImg)}" alt="${esc(previewShopName)}"/>${verified ? `<div class="banner-badge-tr">${VERIFIED_BADGE_HTML("Verified Profile")}</div>` : ""}</div>`
+            : `<div class="auto-storefront"><div class="auto-storefront-icon">${STOREFRONT_ICON_SVG}</div><h3 class="auto-storefront-name">${esc(previewShopName)}</h3>${verified ? `<div class="banner-badge-tr">${VERIFIED_BADGE_HTML("Verified Profile")}</div>` : ""}<div class="banner-chip-bl">Auto-Storefront Preview</div></div>`}
           <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;">
             ${renderAvatarWithTick(previewImg ? `<img src="${esc(previewImg)}" alt="${esc(previewShopName)}"/>` : esc(initialsOf(previewShopName)), verified)}
             <div style="flex:1;min-width:0;">
               <div class="name-with-tick"><strong style="font-size:15px;">${esc(previewShopName)}</strong>${verified ? VERIFIED_TICK_SVG : ""}</div>
               <div class="name-with-tick" style="font-size:12px;color:var(--slate-500);margin-top:2px;"><span>${esc(handleOrId)}</span>${verified ? VERIFIED_TICK_SVG : ""}</div>
-              <div style="font-size:12px;color:${verified ? "#0369A1" : "var(--slate-500)"};font-weight:${verified ? "700" : "500"};margin-top:2px;">
-                ${verified ? "Verified / Approved Account" : p ? "Under Review" : "Submit profile to get Blue Tick"}
-              </div>
+              <div style="margin-top:6px;">${profileExists ? summaryStatusHtml : `<span style="font-size:12px;color:var(--slate-500);">Submit profile to get Blue Tick</span>`}</div>
             </div>
-            ${verified ? VERIFIED_BADGE_HTML("Verified") : ""}
           </div>
         </div>` : `
         <div class="card" style="display:flex;align-items:center;gap:12px;">
@@ -1958,91 +1962,128 @@ function renderProfile() {
           <div style="flex:1;min-width:0;">
             <div class="name-with-tick"><strong style="font-size:15px;">${esc(name || "Creator")}</strong>${verified ? VERIFIED_TICK_SVG : ""}</div>
             <div class="name-with-tick" style="font-size:12px;color:var(--slate-500);margin-top:2px;"><span>${esc(handleOrId)}</span>${verified ? VERIFIED_TICK_SVG : ""}</div>
-            <div style="font-size:12px;color:${verified ? "#0369A1" : "var(--slate-500)"};font-weight:${verified ? "700" : "500"};margin-top:2px;">
-              ${verified ? "Verified / Approved Account" : p ? "Under Review" : "Submit profile to get Blue Tick"}
-            </div>
+            <div style="margin-top:6px;">${profileExists ? summaryStatusHtml : `<span style="font-size:12px;color:var(--slate-500);">Submit profile to get Blue Tick</span>`}</div>
           </div>
-          ${verified ? VERIFIED_BADGE_HTML("Verified") : ""}
         </div>`}
 
-      <div class="card">
-        ${!isCreator ? `
-          <label class="field-label">Shop Photo (Optional)</label>
-          <input id="prof-avatar" type="file" accept="image/*" class="field-input"/>
-          <div style="font-size:11px;color:var(--slate-500);margin-top:4px;">Skip freely to use an auto-generated Storefront Banner with your Shop Name.</div>` : `
-          <div class="lock-strip" style="margin:0 0 10px;">🔒 For creator privacy, profile photo upload is disabled. Shops see stylized initials until Admin unlocks contact.</div>`}
+      ${!showForm ? `
+        <div class="card summary-card">
+          <div class="summary-heading">${isCreator ? "Profile Summary" : "Shop & Campaign Summary"}</div>
+          ${isCreator ? `
+            ${p?.bio ? `<p class="card-bio" style="margin:0 0 10px;">${esc(p.bio)}</p>` : ""}
+            <div class="stats-grid" style="margin-top:0;">
+              <div class="stat-tile"><div class="stat-label">City</div><div class="stat-value">${esc(p?.city || "—")}</div></div>
+              <div class="stat-tile"><div class="stat-label">Category</div><div class="stat-value">${esc(p?.category || "—")}</div></div>
+              <div class="stat-tile"><div class="stat-label">Rate Range</div><div class="stat-value">${esc(creatorRateLabel)}</div></div>
+              <div class="stat-tile"><div class="stat-label">Followers</div><div class="stat-value">${esc(p?.followerRange || p?.followersLabel || "—")}</div></div>
+              <div class="stat-tile"><div class="stat-label">Avg. Views</div><div class="stat-value">${esc(p?.avgViewsLabel || "—")}</div></div>
+              <div class="stat-tile"><div class="stat-label">Language</div><div class="stat-value">${esc(p?.contentLanguage || "—")}</div></div>
+            </div>
+            <div class="pill-row" style="margin-top:12px;">
+              <span class="pill ${p?.barterAccepted ? "pill-emerald" : "pill-slate"}">${p?.barterAccepted ? "Barter Accepted" : "Paid Collabs Only"}</span>
+              <span class="pill pill-slate">🔒 Private Contact Saved</span>
+            </div>` : `
+            <div class="stats-grid" style="margin-top:0;">
+              <div class="stat-tile"><div class="stat-label">City</div><div class="stat-value">${esc(p?.city || "—")}</div></div>
+              <div class="stat-tile"><div class="stat-label">Category</div><div class="stat-value">${esc(p?.category || "—")}</div></div>
+              <div class="stat-tile"><div class="stat-label">Budget</div><div class="stat-value">${esc(p?.budgetLabel || "—")}</div></div>
+              <div class="stat-tile"><div class="stat-label">Barter</div><div class="stat-value">${p?.barterOffer ? "Included" : "Paid Only"}</div></div>
+            </div>
+            ${p?.address ? `<div class="card-address" style="margin-top:10px;">📍 ${esc(p.address)}</div>` : ""}
+            <div class="summary-meta-block">
+              <div class="stat-label">Campaign Title</div>
+              <div style="font-size:13.5px;font-weight:700;color:var(--slate-900);margin-top:2px;">${esc(p?.campaignTitle || "—")}</div>
+              <div class="stat-label" style="margin-top:8px;">Offer / Deliverables</div>
+              <div style="font-size:13px;color:var(--slate-700);margin-top:2px;">${esc(p?.campaignOffer || "—")}</div>
+            </div>`}
+          <button class="btn btn-outline btn-block" id="edit-profile-btn" type="button" style="margin-top:14px;">Edit Profile</button>
+        </div>` : `
+        <div class="card">
+          ${profileExists ? `
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+              <strong style="font-size:14.5px;">Edit Profile</strong>
+              <button class="btn btn-outline btn-sm" id="cancel-edit-profile-btn" type="button" style="width:auto;">Cancel</button>
+            </div>` : ""}
+          ${!isCreator ? `
+            <label class="field-label">Shop Photo (Optional)</label>
+            <input id="prof-avatar" type="file" accept="image/*" class="field-input"/>
+            <div style="font-size:11px;color:var(--slate-500);margin-top:4px;">Skip freely to use an auto-generated Storefront Banner with your Shop Name.</div>` : `
+            <div class="lock-strip" style="margin:0 0 10px;">🔒 For creator privacy, profile photo upload is disabled. Shops see stylized initials until Admin unlocks contact.</div>`}
 
-        <label class="field-label">${isCreator ? "Creator Name *" : "Shop / Business Name *"}</label>
-        <input id="prof-name" class="field-input" value="${esc(name)}" placeholder="${isCreator ? "Your creator name" : "e.g. Royal Men's Wear"}"/>
+          <label class="field-label">${isCreator ? "Creator Name *" : "Shop / Business Name *"}</label>
+          <input id="prof-name" class="field-input" value="${esc(name)}" placeholder="${isCreator ? "Your creator name" : "e.g. Royal Men's Wear"}"/>
 
-        <label class="field-label">City *</label>
-        <div class="select-wrap">
-          <select id="prof-city" class="field-select" aria-label="Choose city">
-            ${cities.map((ci) => `<option value="${esc(ci.name)}" ${(p?.city || (state.selectedCity !== ALL_CITIES ? state.selectedCity : "Bettiah")) === ci.name ? "selected" : ""}>${esc(ci.name)}</option>`).join("")}
-          </select>
-          <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-        </div>
-
-        <label class="field-label">Category *</label>
-        <div class="select-wrap">
-          <select id="prof-cat" class="field-select" aria-label="Choose category">
-            ${cats.map((ca) => `<option value="${esc(ca.name)}" ${(p?.category || cats[0]?.name) === ca.name ? "selected" : ""}>${esc(ca.name)}</option>`).join("")}
-          </select>
-          <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-        </div>
-
-        ${!isCreator ? `
-          <label class="field-label">Shop Address *</label>
-          <input id="prof-address" class="field-input" value="${esc(p?.address || "")}" placeholder="e.g. Main Market Road, Near Clock Tower"/>` : ""}
-
-        <label class="field-label">${isCreator ? "Short Bio" : "Campaign Title *"}</label>
-        <input id="prof-title" class="field-input" value="${esc(isCreator ? (p?.bio || "") : (p?.campaignTitle || ""))}" placeholder="${isCreator ? "Local reels, food & lifestyle creator" : "e.g. Festive Collection Reel Shoot"}"/>
-
-        ${isCreator ? `
-          <label class="field-label">Estimated Rate / Budget Range</label>
+          <label class="field-label">City *</label>
           <div class="select-wrap">
-            <select id="prof-rate-range" class="field-select" aria-label="Estimated rate range">
-              ${RATE_RANGES.map((r) => `<option value="${esc(r)}" ${(p?.rateRange || RATE_RANGES[1]) === r ? "selected" : ""}>${esc(r)}</option>`).join("")}
+            <select id="prof-city" class="field-select" aria-label="Choose city">
+              ${cities.map((ci) => `<option value="${esc(ci.name)}" ${(p?.city || (state.selectedCity !== ALL_CITIES ? state.selectedCity : "Bettiah")) === ci.name ? "selected" : ""}>${esc(ci.name)}</option>`).join("")}
             </select>
             <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
           </div>
-          <label class="field-label">Follower Range</label>
+
+          <label class="field-label">Category *</label>
           <div class="select-wrap">
-            <select id="prof-follower-range" class="field-select" aria-label="Follower range">
-              ${FOLLOWER_RANGES.map((f) => `<option value="${esc(f)}" ${(p?.followerRange || FOLLOWER_RANGES[1]) === f ? "selected" : ""}>${esc(f)}</option>`).join("")}
+            <select id="prof-cat" class="field-select" aria-label="Choose category">
+              ${cats.map((ca) => `<option value="${esc(ca.name)}" ${(p?.category || cats[0]?.name) === ca.name ? "selected" : ""}>${esc(ca.name)}</option>`).join("")}
             </select>
             <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
           </div>
-          <label class="field-label">Content Language</label>
-          <div class="select-wrap">
-            <select id="prof-language" class="field-select" aria-label="Content language">
-              ${CONTENT_LANGUAGES.map((l) => `<option value="${esc(l)}" ${(p?.contentLanguage || CONTENT_LANGUAGES[0]) === l ? "selected" : ""}>${esc(l)}</option>`).join("")}
-            </select>
-            <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+
+          ${!isCreator ? `
+            <label class="field-label">Shop Address *</label>
+            <input id="prof-address" class="field-input" value="${esc(p?.address || "")}" placeholder="e.g. Main Market Road, Near Clock Tower"/>` : ""}
+
+          <label class="field-label">${isCreator ? "Short Bio" : "Campaign Title *"}</label>
+          <input id="prof-title" class="field-input" value="${esc(isCreator ? (p?.bio || "") : (p?.campaignTitle || ""))}" placeholder="${isCreator ? "Local reels, food & lifestyle creator" : "e.g. Festive Collection Reel Shoot"}"/>
+
+          ${isCreator ? `
+            <label class="field-label">Estimated Rate / Budget Range</label>
+            <div class="select-wrap">
+              <select id="prof-rate-range" class="field-select" aria-label="Estimated rate range">
+                ${RATE_RANGES.map((r) => `<option value="${esc(r)}" ${(p?.rateRange || RATE_RANGES[1]) === r ? "selected" : ""}>${esc(r)}</option>`).join("")}
+              </select>
+              <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </div>
+            <label class="field-label">Follower Range</label>
+            <div class="select-wrap">
+              <select id="prof-follower-range" class="field-select" aria-label="Follower range">
+                ${FOLLOWER_RANGES.map((f) => `<option value="${esc(f)}" ${(p?.followerRange || FOLLOWER_RANGES[1]) === f ? "selected" : ""}>${esc(f)}</option>`).join("")}
+              </select>
+              <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </div>
+            <label class="field-label">Content Language</label>
+            <div class="select-wrap">
+              <select id="prof-language" class="field-select" aria-label="Content language">
+                ${CONTENT_LANGUAGES.map((l) => `<option value="${esc(l)}" ${(p?.contentLanguage || CONTENT_LANGUAGES[0]) === l ? "selected" : ""}>${esc(l)}</option>`).join("")}
+              </select>
+              <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </div>
+            <div class="row-2">
+              <div><label class="field-label">Exact Followers</label><input id="prof-followers" class="field-input" type="number" min="0" value="${esc(p?.followersCount || "")}" placeholder="12500"/></div>
+              <div><label class="field-label">Avg Views</label><input id="prof-views" class="field-input" type="number" min="0" value="${esc(p?.avgViewsCount || "")}" placeholder="4800"/></div>
+            </div>` : `
+            <label class="field-label">Offer / Deliverables *</label>
+            <input id="prof-offer" class="field-input" value="${esc(p?.campaignOffer || "")}" placeholder="e.g. 1 Reel + 2 Stories"/>`}
+
+          <label class="field-label">${isCreator ? "Starting Rate (₹)" : "Budget (₹)"}</label>
+          <input id="prof-price" class="field-input" type="number" min="0" value="${esc(isCreator ? (p?.startingPrice ?? 500) : (p?.budgetAmount ?? 800))}"/>
+
+          <div class="switch-row">
+            <span>${isCreator ? "Barter Accepted" : "Free Product Barter Offer"}</span>
+            <input id="prof-barter" type="checkbox" ${(isCreator ? p?.barterAccepted : p?.barterOffer) ? "checked" : ""}/>
           </div>
-          <div class="row-2">
-            <div><label class="field-label">Exact Followers</label><input id="prof-followers" class="field-input" type="number" min="0" value="${esc(p?.followersCount || "")}" placeholder="12500"/></div>
-            <div><label class="field-label">Avg Views</label><input id="prof-views" class="field-input" type="number" min="0" value="${esc(p?.avgViewsCount || "")}" placeholder="4800"/></div>
-          </div>` : `
-          <label class="field-label">Offer / Deliverables *</label>
-          <input id="prof-offer" class="field-input" value="${esc(p?.campaignOffer || "")}" placeholder="e.g. 1 Reel + 2 Stories"/>`}
 
-        <label class="field-label">${isCreator ? "Starting Rate (₹)" : "Budget (₹)"}</label>
-        <input id="prof-price" class="field-input" type="number" min="0" value="${esc(isCreator ? (p?.startingPrice ?? 500) : (p?.budgetAmount ?? 800))}"/>
+          <label class="field-label">Private Phone / WhatsApp (Admin Only) *</label>
+          <input id="prof-phone" class="field-input" inputmode="tel" value="${esc(c?.phone || "")}" placeholder="10-digit WhatsApp number"/>
 
-        <div class="switch-row">
-          <span>${isCreator ? "Barter Accepted" : "Free Product Barter Offer"}</span>
-          <input id="prof-barter" type="checkbox" ${(isCreator ? p?.barterAccepted : p?.barterOffer) ? "checked" : ""}/>
-        </div>
+          <label class="field-label">Instagram / YouTube URL (Admin Only)</label>
+          <input id="prof-url" class="field-input" value="${esc(c?.socialUrl || "")}" placeholder="https://instagram.com/yourhandle"/>
 
-        <label class="field-label">Private Phone / WhatsApp (Admin Only) *</label>
-        <input id="prof-phone" class="field-input" inputmode="tel" value="${esc(c?.phone || "")}" placeholder="10-digit WhatsApp number"/>
-
-        <label class="field-label">Instagram / YouTube URL (Admin Only)</label>
-        <input id="prof-url" class="field-input" value="${esc(c?.socialUrl || "")}" placeholder="https://instagram.com/yourhandle"/>
-
-        <button class="btn btn-emerald btn-block" id="save-profile-btn" type="button" style="margin-top:14px;">Submit for Blue Tick Verification</button>
-      </div>
+          <div style="display:flex;gap:8px;margin-top:14px;">
+            ${profileExists ? `<button class="btn btn-outline" id="cancel-edit-profile-bottom-btn" type="button" style="flex:0 0 auto;">Cancel</button>` : ""}
+            <button class="btn btn-emerald btn-block" id="save-profile-btn" type="button">${profileExists ? "Save & Resubmit" : "Submit for Blue Tick Verification"}</button>
+          </div>
+        </div>`}
 
       ${waUrl ? `<a class="btn btn-outline btn-block" href="${esc(waUrl)}" target="_blank" rel="noopener noreferrer">💬 Support on WhatsApp</a>` : ""}
       ${state.installAvailable ? `<button class="btn btn-outline btn-block" id="install-app-btn" type="button">⬇ Install CityCollab App</button>` : ""}
@@ -2055,12 +2096,25 @@ function renderAdmin() {
   if (!isAdminUser()) return "";
   const counts = pendingCounts();
   const fee = currentUnlockFee();
-  const tabs = [`Approvals (${counts.pC + counts.pS})`, "Manage Cities & Tags", `Unlocks & Refunds (${counts.pU + counts.pR})`, "Chats & Push", "App Settings"];
+  const approvedCr = state.creators.filter((c) => isProfileVerified(c)).length;
+  const approvedSh = state.shops.filter((s) => isProfileVerified(s)).length;
+  const tabs = [
+    `Creators (Total: ${state.creators.length} | Approved: ${approvedCr})`,
+    `Shops (Total: ${state.shops.length} | Approved: ${approvedSh})`,
+    "Manage Cities & Tags",
+    `Unlocks & Refunds (${counts.pU + counts.pR})`,
+    "Chats & Push",
+    "App Settings"
+  ];
   let body = "";
 
   if (state.adminTab === 0) {
     body = `
-      <h3 style="margin:4px 0 6px;font-size:15px;">Creators (${state.creators.length})</h3>
+      <div class="admin-summary-strip">
+        <span class="pill pill-slate">Total: ${state.creators.length}</span>
+        <span class="pill pill-blue">Approved: ${approvedCr}</span>
+        <span class="pill pill-amber">Pending: ${Math.max(0, state.creators.length - approvedCr)}</span>
+      </div>
       ${state.creators.length === 0 ? `<div class="empty-card"><p style="margin:0;font-size:12.5px;">No creator profiles submitted yet.</p></div>` : state.creators.map((c) => {
         const priv = state.adminPrivateContacts[c.userId];
         const verified = isProfileVerified(c);
@@ -2071,9 +2125,9 @@ function renderAdmin() {
               <div class="name-with-tick"><strong>${esc(c.displayName)}</strong>${verified ? VERIFIED_TICK_SVG : ""}</div>
               <div class="name-with-tick" style="font-size:11px;color:var(--slate-500);"><span>${esc(c.handleMasked || c.id)}</span>${verified ? VERIFIED_TICK_SVG : ""}</div>
               <div style="font-size:11.5px;color:var(--slate-500);">${esc(c.city)} · ${esc(c.category)} · ${esc(c.followerRange || c.followersLabel)}${c.contentLanguage ? ` · ${esc(c.contentLanguage)}` : ""}</div>
-              ${c.rateRange ? `<div style="font-size:11.5px;color:var(--emerald-deep);margin-top:2px;">Rate: ${esc(c.rateRange)}</div>` : ""}
+              <div style="font-size:11.5px;color:var(--emerald-deep);margin-top:2px;">Rate: ${esc(c.rateRange || `₹${c.startingPrice || 0}+`)}</div>
             </div>
-            ${verified ? VERIFIED_BADGE_HTML("Verified") : `<span class="pill pill-amber">${esc(c.status || c.approvalStatus || "pending")}</span>`}
+            ${verified ? VERIFIED_BADGE_HTML("Approved") : `<span class="pill pill-amber">Pending</span>`}
           </div>
           ${priv ? `<div style="font-size:11.5px;color:var(--slate-700);margin-top:8px;background:var(--slate-100);padding:8px 10px;border-radius:10px;">📞 ${esc(priv.phone || "—")} · 🔗 ${esc(priv.socialUrl || "—")}</div>` : ""}
           <div class="row-2" style="margin-top:10px;">
@@ -2081,8 +2135,14 @@ function renderAdmin() {
             <button class="btn btn-danger-outline btn-sm" data-adm-cr="${esc(c.id)}" data-uid="${esc(c.userId)}" data-name="${esc(c.displayName)}" data-city="${esc(c.city)}" data-ok="0" type="button">${verified ? "Unverify" : "Reject"}</button>
           </div>
         </div>`;
-      }).join("")}
-      <h3 style="margin:12px 0 6px;font-size:15px;">Shops (${state.shops.length})</h3>
+      }).join("")}`;
+  } else if (state.adminTab === 1) {
+    body = `
+      <div class="admin-summary-strip">
+        <span class="pill pill-slate">Total: ${state.shops.length}</span>
+        <span class="pill pill-blue">Approved: ${approvedSh}</span>
+        <span class="pill pill-amber">Pending: ${Math.max(0, state.shops.length - approvedSh)}</span>
+      </div>
       ${state.shops.length === 0 ? `<div class="empty-card"><p style="margin:0;font-size:12.5px;">No shop profiles submitted yet.</p></div>` : state.shops.map((s) => {
         const priv = state.adminPrivateContacts[s.userId];
         const verified = isProfileVerified(s);
@@ -2092,10 +2152,11 @@ function renderAdmin() {
             <div style="flex:1;min-width:0;">
               <div class="name-with-tick"><strong>${esc(s.shopName)}</strong>${verified ? VERIFIED_TICK_SVG : ""}</div>
               <div class="name-with-tick" style="font-size:11px;color:var(--slate-500);"><span>ID: ${esc(String(s.id).slice(0, 14))}</span>${verified ? VERIFIED_TICK_SVG : ""}</div>
-              <div style="font-size:11.5px;color:var(--slate-500);">${esc(s.campaignTitle)} · ${esc(s.city)}</div>
+              <div style="font-size:11.5px;color:var(--slate-500);">${esc(s.campaignTitle)} · ${esc(s.city)} · ${esc(s.category)}</div>
+              <div style="font-size:11.5px;color:var(--emerald-deep);margin-top:2px;">Budget: ${esc(s.budgetLabel || "—")}</div>
               ${s.address ? `<div style="font-size:11.5px;color:var(--slate-500);">📍 ${esc(s.address)}</div>` : ""}
             </div>
-            ${verified ? VERIFIED_BADGE_HTML("Verified") : `<span class="pill pill-amber">${esc(s.status || s.approvalStatus || "pending")}</span>`}
+            ${verified ? VERIFIED_BADGE_HTML("Approved") : `<span class="pill pill-amber">Pending</span>`}
           </div>
           ${priv ? `<div style="font-size:11.5px;color:var(--slate-700);margin-top:8px;background:var(--slate-100);padding:8px 10px;border-radius:10px;">📞 ${esc(priv.phone || "—")} · 🔗 ${esc(priv.socialUrl || "—")}</div>` : ""}
           <div class="row-2" style="margin-top:10px;">
@@ -2104,7 +2165,7 @@ function renderAdmin() {
           </div>
         </div>`;
       }).join("")}`;
-  } else if (state.adminTab === 1) {
+  } else if (state.adminTab === 2) {
     body = `
       <div class="card">
         <strong>Manage Cities (${state.cities.length})</strong>
@@ -2135,7 +2196,7 @@ function renderAdmin() {
           <span><strong>${esc(c.name)}</strong></span>
           <button class="btn btn-danger-outline btn-sm" data-del-cat="${esc(c.id)}" data-name="${esc(c.name)}" type="button" style="width:auto;">Delete</button>
         </div>`).join("")}`;
-  } else if (state.adminTab === 2) {
+  } else if (state.adminTab === 3) {
     body = `
       ${state.refundRequests.length > 0 ? `
         <h3 style="margin:4px 0 6px;font-size:15px;color:var(--rose);">Refund Alerts (${state.refundRequests.length})</h3>
@@ -2166,7 +2227,7 @@ function renderAdmin() {
               <button class="btn btn-emerald btn-block" style="margin-top:10px;" data-adm-unlock="${esc(r.chatId)}" data-req="${esc(r.id)}" data-requid="${esc(r.requesterId)}" data-city="${esc(r.city)}" data-val="1" type="button">Approve &amp; Unlock Direct Chat</button>
               <button class="btn btn-danger-outline btn-block" style="margin-top:6px;" data-adm-unlock="${esc(r.chatId)}" data-req="${esc(r.id)}" data-requid="${esc(r.requesterId)}" data-city="${esc(r.city)}" data-val="0" type="button">Reject / Keep Locked</button>
             </div>`).join("")}`;
-  } else if (state.adminTab === 3) {
+  } else if (state.adminTab === 4) {
     body = `
       <div class="card">
         <strong>Broadcast Notification</strong>
@@ -2668,12 +2729,26 @@ function bindMain() {
 
       pendingAvatarData = "";
       state.showOnboardingPrompt = false;
+      state.editingProfile = false;
       render();
       showSubmissionSuccessModal(isCr ? "Creator" : "Shop");
     } catch (err) {
       showToast(err?.message || "Could not save profile.");
     }
   });
+
+  document.getElementById("edit-profile-btn")?.addEventListener("click", () => {
+    state.editingProfile = true;
+    render();
+  });
+
+  const cancelEditProfile = () => {
+    pendingAvatarData = "";
+    state.editingProfile = false;
+    render();
+  };
+  document.getElementById("cancel-edit-profile-btn")?.addEventListener("click", cancelEditProfile);
+  document.getElementById("cancel-edit-profile-bottom-btn")?.addEventListener("click", cancelEditProfile);
 
   document.getElementById("signout-btn")?.addEventListener("click", async () => {
     try {

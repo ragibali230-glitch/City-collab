@@ -1726,4 +1726,33 @@ button:disabled {
   100% { box-shadow: 0 0 0 0 rgba(22, 163, 74, 0); }
 }
 
+/* Profile Summary Card & Admin Summary Strip */
+.summary-card {
+  padding: 16px;
+}
+
+.summary-heading {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--slate-900);
+  margin-bottom: 10px;
+}
+
+.summary-meta-block {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--slate-50);
+  border: 1px solid var(--slate-200);
+}
+
+.admin-summary-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 2px;
+}
+
+
 
