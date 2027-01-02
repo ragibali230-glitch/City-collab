@@ -651,3 +651,119 @@ test("New Shop & Creator getDoc-before-setDoc existence check and Shop profile s
     })
   );
 });
+
+test("Agency model: tiered commission slabs, whatsappNumber/instagramUrl privacy, and inquiry chat", async () => {
+  await seedAdminUserDoc();
+  const creatorDb = testEnv.authenticatedContext(CREATOR_UID).firestore();
+  const shopDb = testEnv.authenticatedContext(SHOP_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const now = pastDate();
+
+  const baseCreator = {
+    userId: CREATOR_UID,
+    displayName: "Neha Reels",
+    handleMasked: "@city_nehareels12",
+    city: "Patna",
+    category: "Fashion & Lifestyle",
+    bio: "Short reels & store visits",
+    followersCount: 8000,
+    followersLabel: "8K",
+    avgViewsCount: 4500,
+    avgViewsLabel: "4.5K",
+    startingPrice: 1200,
+    barterAccepted: false,
+    approved: false,
+    approvalStatus: "pending",
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  // Spoofed commission MUST fail
+  await assertFails(
+    creatorDb.collection("creator_profiles").doc("cr_spoof").set({
+      ...baseCreator,
+      creatorPrice: 1200,
+      platformCommission: 100,
+      shopDisplayPrice: 1300,
+    })
+  );
+
+  // Correct slab (<= 1499 -> 500 commission) succeeds
+  await assertSucceeds(
+    creatorDb.collection("creator_profiles").doc("cr_agency").set({
+      ...baseCreator,
+      creatorPrice: 1200,
+      platformCommission: 500,
+      shopDisplayPrice: 1700,
+    })
+  );
+
+  // Admin can adjust avgViewsCount & creatorPrice before approving
+  await assertSucceeds(
+    adminDb.collection("creator_profiles").doc("cr_agency").update({
+      avgViewsCount: 9000,
+      avgViewsLabel: "9K",
+      creatorPrice: 2000,
+      platformCommission: 650,
+      shopDisplayPrice: 2650,
+      startingPrice: 2000,
+      approved: true,
+      isVerified: true,
+      status: "approved",
+      approvalStatus: "approved",
+      verificationStatus: "verified",
+      updatedAt: pastDate(100),
+    })
+  );
+
+  // Owner saves whatsappNumber & instagramUrl in private_contacts (admin + owner only)
+  await assertSucceeds(
+    creatorDb.collection("private_contacts").doc(CREATOR_UID).set({
+      userId: CREATOR_UID,
+      phone: "9876543210",
+      whatsappNumber: "9876543210",
+      socialUrl: "https://instagram.com/neha_reels",
+      instagramUrl: "https://instagram.com/neha_reels",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(shopDb.collection("private_contacts").doc(CREATOR_UID).get());
+  await assertSucceeds(adminDb.collection("private_contacts").doc(CREATOR_UID).get());
+
+  // Shop opens Admin-mediated inquiry chat (no ₹49 fee!) and notifies Admin
+  await assertSucceeds(
+    shopDb.collection("chats").doc("inq_shop_1").set({
+      creatorUserId: SHOP_UID,
+      shopUserId: "admin_support",
+      creatorName: "Royal Couture",
+      shopName: "CityCollab Admin",
+      initiatorUserId: SHOP_UID,
+      initiatorRole: "shop",
+      city: "Patna",
+      dealTitle: "Hire Neha Reels (@city_nehareels12)",
+      participantUids: [SHOP_UID, "admin_support"],
+      unlocked: false,
+      unlockStatus: "locked",
+      unlockFee: 0,
+      chatType: "inquiry",
+      lastMessage: "Inquiry sent to CityCollab Admin.",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    shopDb.collection("notifications").doc("n_inq_1").set({
+      title: "New Hire Inquiry",
+      body: "Royal Couture wants to hire Neha Reels.",
+      targetCity: "Patna",
+      targetRole: "admin",
+      fcmTopic: "admin_alerts",
+      eventType: "inquiry_submitted",
+      createdBy: SHOP_UID,
+      createdAt: now,
+    })
+  );
+});
+

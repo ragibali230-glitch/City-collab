@@ -37,6 +37,12 @@ service cloud.firestore {
     function isPastOrNow(ts) {
       return ts is timestamp && ts <= request.time;
     }
+    function expectedCommission(price) {
+      return price <= 700 ? 250 :
+             price <= 1499 ? 500 :
+             price <= 2499 ? 650 :
+             1000;
+    }
 
     // --- VALIDATION BLUEPRINTS ---
     function isValidUserAccount(data) {
@@ -74,6 +80,11 @@ service cloud.firestore {
              data.avgViewsCount is int && data.avgViewsCount >= 0 && data.avgViewsCount <= 100000000 &&
              data.avgViewsLabel is string && data.avgViewsLabel.size() >= 1 && data.avgViewsLabel.size() <= 20 &&
              data.startingPrice is int && data.startingPrice >= 0 && data.startingPrice <= 1000000 &&
+             (!('creatorPrice' in data) || (data.creatorPrice is int && data.creatorPrice >= 0 && data.creatorPrice <= 1000000)) &&
+             (!('platformCommission' in data) || (data.platformCommission is int && data.platformCommission >= 0 && data.platformCommission <= 100000)) &&
+             (!('shopDisplayPrice' in data) || (data.shopDisplayPrice is int && data.shopDisplayPrice >= 0 && data.shopDisplayPrice <= 1100000)) &&
+             (!('creatorPrice' in data) || !('platformCommission' in data) || data.platformCommission == expectedCommission(data.creatorPrice)) &&
+             (!('creatorPrice' in data) || !('platformCommission' in data) || !('shopDisplayPrice' in data) || data.shopDisplayPrice == data.creatorPrice + data.platformCommission) &&
              data.barterAccepted is bool &&
              data.approved is bool &&
              data.approvalStatus in ['pending', 'approved', 'rejected'] &&
@@ -116,6 +127,8 @@ service cloud.firestore {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 24 &&
              data.socialUrl is string && data.socialUrl.size() <= 250 &&
+             (!('whatsappNumber' in data) || (data.whatsappNumber is string && data.whatsappNumber.size() <= 24)) &&
+             (!('instagramUrl' in data) || (data.instagramUrl is string && data.instagramUrl.size() <= 250)) &&
              (!('viewsScreenshotBase64' in data) || (data.viewsScreenshotBase64 is string && data.viewsScreenshotBase64.size() <= 220000)) &&
              isPastOrNow(data.createdAt) &&
              isPastOrNow(data.updatedAt);
@@ -146,7 +159,7 @@ service cloud.firestore {
              (!('rated' in data) || data.rated is bool) &&
              (!('ratingScore' in data) || (data.ratingScore is int && data.ratingScore >= 1 && data.ratingScore <= 5)) &&
              (!('ratingReview' in data) || (data.ratingReview is string && data.ratingReview.size() <= 300)) &&
-             (!('chatType' in data) || data.chatType in ['deal', 'support']) &&
+             (!('chatType' in data) || data.chatType in ['deal', 'support', 'inquiry']) &&
              (!('lastMessage' in data) || (data.lastMessage is string && data.lastMessage.size() <= 300)) &&
              isPastOrNow(data.createdAt) &&
              isPastOrNow(data.updatedAt);
@@ -191,7 +204,7 @@ service cloud.firestore {
              data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
              (!('recipientUid' in data) || (data.recipientUid is string && data.recipientUid.size() <= 128)) &&
              (!('chatId' in data) || (data.chatId is string && data.chatId.size() <= 128)) &&
-             (!('eventType' in data) || data.eventType in ['broadcast', 'profile_submitted', 'unlock_requested', 'pitch_submitted', 'profile_approved', 'unlock_approved', 'chat_message']) &&
+             (!('eventType' in data) || data.eventType in ['broadcast', 'profile_submitted', 'unlock_requested', 'pitch_submitted', 'inquiry_submitted', 'profile_approved', 'unlock_approved', 'chat_message']) &&
              isPastOrNow(data.createdAt);
     }
 
@@ -303,7 +316,7 @@ service cloud.firestore {
                        (!('verificationStatus' in incoming()) || incoming().verificationStatus == 'pending') &&
                        (!('isVerified' in incoming()) || incoming().isVerified == false) &&
                        incoming().keys().hasAll(['userId', 'displayName', 'handleMasked', 'city', 'category', 'bio', 'followersCount', 'followersLabel', 'avgViewsCount', 'avgViewsLabel', 'startingPrice', 'barterAccepted', 'approved', 'approvalStatus', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'handleMasked', 'city', 'category', 'bio', 'followersCount', 'followersLabel', 'avgViewsCount', 'avgViewsLabel', 'startingPrice', 'barterAccepted', 'rateRange', 'followerRange', 'contentLanguage', 'approved', 'approvalStatus', 'status', 'verificationStatus', 'isVerified', 'avatarBase64', 'coverKey', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'handleMasked', 'city', 'category', 'bio', 'followersCount', 'followersLabel', 'avgViewsCount', 'avgViewsLabel', 'startingPrice', 'creatorPrice', 'platformCommission', 'shopDisplayPrice', 'barterAccepted', 'rateRange', 'followerRange', 'contentLanguage', 'approved', 'approvalStatus', 'status', 'verificationStatus', 'isVerified', 'avatarBase64', 'coverKey', 'createdAt', 'updatedAt']) &&
                        isValidCreatorProfile(incoming());
       allow update: if isValidId(profileId) && isSignedIn() && isValidCreatorProfile(incoming()) && (
                        (isAdmin() &&
@@ -317,7 +330,7 @@ service cloud.firestore {
                         incoming().get('status', 'pending') == existing().get('status', 'pending') &&
                         incoming().get('verificationStatus', 'pending') == existing().get('verificationStatus', 'pending') &&
                         incoming().get('isVerified', false) == existing().get('isVerified', false) &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'handleMasked', 'city', 'category', 'bio', 'followersCount', 'followersLabel', 'avgViewsCount', 'avgViewsLabel', 'startingPrice', 'barterAccepted', 'rateRange', 'followerRange', 'contentLanguage', 'avatarBase64', 'coverKey', 'updatedAt']))
+                        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'handleMasked', 'city', 'category', 'bio', 'followersCount', 'followersLabel', 'avgViewsCount', 'avgViewsLabel', 'startingPrice', 'creatorPrice', 'platformCommission', 'shopDisplayPrice', 'barterAccepted', 'rateRange', 'followerRange', 'contentLanguage', 'avatarBase64', 'coverKey', 'updatedAt']))
                     );
       allow delete: if isValidId(profileId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
     }
@@ -360,14 +373,14 @@ service cloud.firestore {
       allow create: if isValidId(userId) && isOwner(userId) &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'phone', 'socialUrl', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'phone', 'socialUrl', 'viewsScreenshotBase64', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'phone', 'socialUrl', 'whatsappNumber', 'instagramUrl', 'viewsScreenshotBase64', 'createdAt', 'updatedAt']) &&
                        isValidPrivateContact(incoming());
       allow update: if isValidId(userId) && isSignedIn() && isValidPrivateContact(incoming()) && (
                        isAdmin() ||
                        (isOwner(userId) &&
                         incoming().userId == existing().userId &&
                         incoming().createdAt == existing().createdAt &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'socialUrl', 'viewsScreenshotBase64', 'updatedAt']))
+                        incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'socialUrl', 'whatsappNumber', 'instagramUrl', 'viewsScreenshotBase64', 'updatedAt']))
                     );
       allow delete: if isValidId(userId) && isAdmin();
     }
@@ -454,7 +467,7 @@ service cloud.firestore {
                        isValidNotification(incoming()) && (
                          isAdmin() ||
                          (incoming().targetRole == 'admin' &&
-                          incoming().get('eventType', 'profile_submitted') in ['profile_submitted', 'unlock_requested', 'pitch_submitted'] &&
+                          incoming().get('eventType', 'profile_submitted') in ['profile_submitted', 'unlock_requested', 'pitch_submitted', 'inquiry_submitted'] &&
                           !('recipientUid' in incoming())) ||
                          (incoming().get('eventType', '') == 'chat_message' &&
                           'chatId' in incoming() &&

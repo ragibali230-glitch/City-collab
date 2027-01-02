@@ -1958,7 +1958,152 @@ button:disabled {
   border-left: 4px solid #2563EB;
 }
 
+/* Agency / Middleman Model Styles */
+.btn-whatsapp {
+  background: #25D366;
+  color: #FFFFFF;
+  border: 1.5px solid #1DA851;
+  font-weight: 700;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
 
+.btn-whatsapp:hover {
+  background: #1EBE5D;
+}
 
+.btn-whatsapp-outline {
+  background: #F0FDF4;
+  color: #15803D;
+  border: 1.5px solid #86EFAC;
+  font-weight: 700;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
 
+.btn-instagram-outline {
+  background: #FDF2F8;
+  color: #BE185D;
+  border: 1.5px solid #F9A8D4;
+  font-weight: 700;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
 
+.card-action-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.card-action-pair .btn {
+  min-height: 44px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.price-tier-helper {
+  margin-top: 6px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: #EFF6FF;
+  border: 1px solid #BFDBFE;
+  color: #1E3A8A;
+  font-size: 12px;
+  line-height: 1.45;
+  font-weight: 600;
+}
+
+.price-tier-helper.error {
+  background: #FEF2F2;
+  border-color: #FCA5A5;
+  color: #991B1B;
+}
+
+.admin-price-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.admin-price-cell {
+  background: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  border-radius: 10px;
+  padding: 6px 8px;
+  text-align: center;
+}
+
+.admin-price-cell.profit {
+  background: #ECFDF5;
+  border-color: #A7F3D0;
+}
+
+.admin-price-cell.shop {
+  background: #EFF6FF;
+  border-color: #BFDBFE;
+}
+
+.admin-price-cell .lbl {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--slate-500);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.admin-price-cell .val {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--slate-900);
+  margin-top: 1px;
+}
+
+.admin-price-cell.profit .val {
+  color: #047857;
+}
+
+.admin-price-cell.shop .val {
+  color: #1D4ED8;
+}
+
+.admin-inline-edit {
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--slate-50);
+  border: 1px dashed var(--slate-300);
+}
+
+.admin-contact-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.admin-contact-links .btn {
+  min-height: 40px;
+  flex: 1 1 auto;
+  font-size: 12px;
+}
+
+.inquiry-chip-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
