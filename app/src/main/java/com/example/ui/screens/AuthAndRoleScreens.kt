@@ -152,7 +152,7 @@ fun AuthScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "100% live Firestore marketplace for Bettiah, Motihari, Patna & unlimited cities — protected by Admin-First Escrow.",
+                    text = "100% live Firestore marketplace across all 19 major Bihar cities — strict local city matching.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFFCBD5E1),
                 )

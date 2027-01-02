@@ -269,8 +269,9 @@ private fun AuthenticatedAppShell(
 
     if (showCitySheet) {
         CityPickerBottomSheet(
-            cities = state.cities,
-            selectedCity = state.selectedCity,
+            cities = state.activeCities,
+            selectedCity = state.effectiveCity,
+            allowAllCities = state.isAdmin,
             onSelectCity = vm::selectCity,
             onDismiss = { showCitySheet = false },
         )

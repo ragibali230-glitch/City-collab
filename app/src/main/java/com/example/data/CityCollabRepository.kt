@@ -19,10 +19,26 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
-private val DEFAULT_SEED_CITIES = listOf(
+val DEFAULT_SEED_CITIES = listOf(
     Triple("bettiah", "Bettiah", 1L),
     Triple("motihari", "Motihari", 2L),
     Triple("patna", "Patna", 3L),
+    Triple("muzaffarpur", "Muzaffarpur", 4L),
+    Triple("darbhanga", "Darbhanga", 5L),
+    Triple("gaya", "Gaya", 6L),
+    Triple("bhagalpur", "Bhagalpur", 7L),
+    Triple("purnia", "Purnia", 8L),
+    Triple("arrah", "Arrah", 9L),
+    Triple("begusarai", "Begusarai", 10L),
+    Triple("katihar", "Katihar", 11L),
+    Triple("bihar_sharif", "Bihar Sharif", 12L),
+    Triple("chhapra", "Chhapra", 13L),
+    Triple("munger", "Munger", 14L),
+    Triple("sasaram", "Sasaram", 15L),
+    Triple("madhubani", "Madhubani", 16L),
+    Triple("samastipur", "Samastipur", 17L),
+    Triple("sitamarhi", "Sitamarhi", 18L),
+    Triple("saharsa", "Saharsa", 19L),
 )
 
 private val DEFAULT_SEED_CATEGORIES = listOf(
@@ -270,8 +286,12 @@ class CityCollabRepository(
         return try {
             requireUserId()
             val citiesSnap = db.collection("cities").get().await()
-            if (citiesSnap.isEmpty) {
-                DEFAULT_SEED_CITIES.forEach { (id, name, order) ->
+            val existingIds = citiesSnap.documents.map { it.id }.toSet()
+            val existingNames = citiesSnap.documents.mapNotNull {
+                it.getString("name")?.trim()?.lowercase()
+            }.toSet()
+            DEFAULT_SEED_CITIES.forEach { (id, name, order) ->
+                if (id !in existingIds && name.lowercase() !in existingNames) {
                     db.collection("cities").document(id).set(
                         mapOf(
                             "name" to name,

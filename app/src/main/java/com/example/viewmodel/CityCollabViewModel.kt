@@ -14,6 +14,7 @@ import com.example.data.CityCollabRepository
 import com.example.data.CityItem
 import com.example.data.CityNotification
 import com.example.data.CreatorProfile
+import com.example.data.DEFAULT_SEED_CITIES
 import com.example.data.DealChat
 import com.example.data.PrivateContact
 import com.example.data.ShopProfile
@@ -70,13 +71,39 @@ data class CityCollabUiState(
     /** Strictly true ONLY when Firestore users/{uid}.role == "admin". */
     val isAdmin: Boolean get() = accountRoleRaw == "admin"
 
-    val activeCities: List<CityItem> get() = cities.filter { it.active }
+    val activeCities: List<CityItem>
+        get() {
+            val defaults = DEFAULT_SEED_CITIES.map { (id, name, order) ->
+                CityItem(id = id, name = name, active = true, order = order)
+            }
+            if (cities.isEmpty()) return defaults
+            val byKey = linkedMapOf<String, CityItem>()
+            defaults.forEach { byKey[it.name.lowercase()] = it }
+            cities.forEach { item ->
+                if (item.name.isNotBlank()) {
+                    byKey[item.name.trim().lowercase()] = item
+                }
+            }
+            return byKey.values.filter { it.active }.sortedBy { it.order }
+        }
+
+    val effectiveCity: String
+        get() = when {
+            isAdmin -> selectedCity.ifBlank { ALL_CITIES_LABEL }
+            selectedCity.isNotBlank() && selectedCity != ALL_CITIES_LABEL -> selectedCity
+            activeRole == UserRole.SHOP && !myShopProfile?.city.isNullOrBlank() -> myShopProfile!!.city
+            activeRole == UserRole.CREATOR && !myCreatorProfile?.city.isNullOrBlank() -> myCreatorProfile!!.city
+            else -> activeCities.firstOrNull()?.name ?: "Bettiah"
+        }
+
     val activeCategories: List<CategoryItem> get() = categories.filter { it.active }
 
     val filteredCreatorsForShop: List<CreatorProfile>
         get() = creators.filter { creator ->
+            val cityOk = (isAdmin && effectiveCity == ALL_CITIES_LABEL) ||
+                creator.city.trim().equals(effectiveCity.trim(), ignoreCase = true)
             creator.approved &&
-                (selectedCity == ALL_CITIES_LABEL || creator.city.equals(selectedCity, ignoreCase = true)) &&
+                cityOk &&
                 (selectedCategory == ALL_CATEGORIES_LABEL || creator.category.equals(selectedCategory, ignoreCase = true)) &&
                 (searchQuery.isBlank() ||
                     creator.displayName.contains(searchQuery, ignoreCase = true) ||
@@ -87,8 +114,10 @@ data class CityCollabUiState(
 
     val filteredShopsForCreator: List<ShopProfile>
         get() = shops.filter { shop ->
+            val cityOk = (isAdmin && effectiveCity == ALL_CITIES_LABEL) ||
+                shop.city.trim().equals(effectiveCity.trim(), ignoreCase = true)
             shop.approved &&
-                (selectedCity == ALL_CITIES_LABEL || shop.city.equals(selectedCity, ignoreCase = true)) &&
+                cityOk &&
                 (selectedCategory == ALL_CATEGORIES_LABEL || shop.category.equals(selectedCategory, ignoreCase = true)) &&
                 (searchQuery.isBlank() ||
                     shop.shopName.contains(searchQuery, ignoreCase = true) ||
@@ -105,8 +134,8 @@ data class CityCollabUiState(
     val filteredNotifications: List<CityNotification>
         get() = notifications.filter { notif ->
             val cityMatch = notif.targetCity == ALL_CITIES_LABEL ||
-                selectedCity == ALL_CITIES_LABEL ||
-                notif.targetCity.equals(selectedCity, ignoreCase = true)
+                (isAdmin && effectiveCity == ALL_CITIES_LABEL) ||
+                notif.targetCity.trim().equals(effectiveCity.trim(), ignoreCase = true)
             val roleMatch = isAdmin || notif.targetRole == "all" || notif.targetRole == activeRole.key
             cityMatch && roleMatch
         }
@@ -171,7 +200,11 @@ class CityCollabViewModel(
                         accountRoleRaw = account.role,
                         activeRole = displayRole,
                         roleSelected = true,
-                        selectedCity = account.selectedCity.ifBlank { "Bettiah" },
+                        selectedCity = if (isAdminRole) {
+                            account.selectedCity.ifBlank { ALL_CITIES_LABEL }
+                        } else {
+                            account.selectedCity.takeIf { it.isNotBlank() && it != ALL_CITIES_LABEL } ?: "Bettiah"
+                        },
                         userDisplayName = account.displayName.ifBlank { state.userDisplayName },
                         activeTab = safeTab,
                         isLoading = false,

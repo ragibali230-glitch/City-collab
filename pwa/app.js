@@ -157,7 +157,7 @@ const state = {
   account: null,
   activeRole: "shop",
   showOnboardingPrompt: false,
-  selectedCity: ALL_CITIES,
+  selectedCity: "Bettiah",
   selectedCategory: ALL_CATEGORIES,
   showSavedOnly: false,
   searchQuery: "",
@@ -852,7 +852,23 @@ function closeModal() {
 const DEFAULT_CITIES = [
   { id: "bettiah", name: "Bettiah", active: true, order: 1 },
   { id: "motihari", name: "Motihari", active: true, order: 2 },
-  { id: "patna", name: "Patna", active: true, order: 3 }
+  { id: "patna", name: "Patna", active: true, order: 3 },
+  { id: "muzaffarpur", name: "Muzaffarpur", active: true, order: 4 },
+  { id: "darbhanga", name: "Darbhanga", active: true, order: 5 },
+  { id: "gaya", name: "Gaya", active: true, order: 6 },
+  { id: "bhagalpur", name: "Bhagalpur", active: true, order: 7 },
+  { id: "purnia", name: "Purnia", active: true, order: 8 },
+  { id: "arrah", name: "Arrah", active: true, order: 9 },
+  { id: "begusarai", name: "Begusarai", active: true, order: 10 },
+  { id: "katihar", name: "Katihar", active: true, order: 11 },
+  { id: "bihar_sharif", name: "Bihar Sharif", active: true, order: 12 },
+  { id: "chhapra", name: "Chhapra", active: true, order: 13 },
+  { id: "munger", name: "Munger", active: true, order: 14 },
+  { id: "sasaram", name: "Sasaram", active: true, order: 15 },
+  { id: "madhubani", name: "Madhubani", active: true, order: 16 },
+  { id: "samastipur", name: "Samastipur", active: true, order: 17 },
+  { id: "sitamarhi", name: "Sitamarhi", active: true, order: 18 },
+  { id: "saharsa", name: "Saharsa", active: true, order: 19 }
 ];
 
 const DEFAULT_CATEGORIES = [
@@ -867,7 +883,30 @@ const DEFAULT_CATEGORIES = [
 function activeCities() {
   const live = Array.isArray(state.cities) ? state.cities : [];
   if (live.length === 0) return DEFAULT_CITIES;
-  return live.filter((c) => c && c.active);
+  const byKey = new Map();
+  DEFAULT_CITIES.forEach((c) => {
+    byKey.set(c.name.toLowerCase(), { ...c });
+  });
+  live.forEach((c) => {
+    if (!c || !c.name) return;
+    byKey.set(String(c.name).trim().toLowerCase(), { ...c });
+  });
+  return Array.from(byKey.values())
+    .filter((c) => c && c.active !== false)
+    .sort((a, b) => (Number(a.order) || 999) - (Number(b.order) || 999));
+}
+
+function effectiveSelectedCity() {
+  if (isAdminUser()) return state.selectedCity || ALL_CITIES;
+  if (state.selectedCity && state.selectedCity !== ALL_CITIES) return state.selectedCity;
+  const profileCity = state.activeRole === "shop"
+    ? state.myShopProfile?.city
+    : state.myCreatorProfile?.city;
+  if (profileCity && profileCity !== ALL_CITIES) return profileCity;
+  if (state.account?.selectedCity && state.account.selectedCity !== ALL_CITIES) {
+    return state.account.selectedCity;
+  }
+  return activeCities()[0]?.name || "Bettiah";
 }
 
 function activeCategories() {
@@ -921,12 +960,13 @@ function visibleNotifications() {
     if (!n) return;
     if (n.recipientUid && n.recipientUid !== uid && !admin) return;
     const roleOk = admin || n.targetRole === "all" || n.targetRole === state.activeRole || n.recipientUid === uid;
+    const effCity = effectiveSelectedCity();
     const cityOk =
       admin ||
       n.recipientUid === uid ||
       n.targetCity === ALL_CITIES ||
-      state.selectedCity === ALL_CITIES ||
-      n.targetCity === state.selectedCity;
+      effCity === ALL_CITIES ||
+      String(n.targetCity || "").trim().toLowerCase() === String(effCity).trim().toLowerCase();
     if (roleOk && cityOk) {
       list.push({
         id: n.id,
@@ -1221,7 +1261,9 @@ async function ensureUserDocument(user) {
     const existing = { id: snap.id, ...snap.data() };
     state.account = existing;
     state.activeRole = existing.role === "creator" ? "creator" : "shop";
-    state.selectedCity = existing.selectedCity || ALL_CITIES;
+    state.selectedCity = existing.role === "admin"
+      ? (existing.selectedCity || ALL_CITIES)
+      : (existing.selectedCity && existing.selectedCity !== ALL_CITIES ? existing.selectedCity : "Bettiah");
     clearPendingRole();
     let roleMismatchMsg = "";
     if (
@@ -1603,10 +1645,19 @@ async function ensureAdminSeedDefaults() {
   const { collection, doc, getDocs, getDoc, setDoc, serverTimestamp } = fsMod;
   try {
     const citySnap = await getDocs(collection(db, "cities"));
-    if (citySnap.empty) {
-      const defaults = [["bettiah", "Bettiah", 1], ["motihari", "Motihari", 2], ["patna", "Patna", 3]];
-      for (const [id, name, order] of defaults) {
-        await setDoc(doc(db, "cities", id), { name, active: true, order, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    const existingIds = new Set(citySnap.docs.map((d) => d.id));
+    const existingNames = new Set(
+      citySnap.docs.map((d) => String(d.data()?.name || "").trim().toLowerCase())
+    );
+    for (const c of DEFAULT_CITIES) {
+      if (!existingIds.has(c.id) && !existingNames.has(c.name.toLowerCase())) {
+        await setDoc(doc(db, "cities", c.id), {
+          name: c.name,
+          active: true,
+          order: c.order,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
       }
     }
     const catSnap = await getDocs(collection(db, "categories"));
@@ -1661,18 +1712,21 @@ function openChatThread(chatId) {
 function openCityPicker() {
   const modalRoot = document.getElementById("modal-root");
   if (!modalRoot) return;
-  const list = [ALL_CITIES, ...activeCities().map((c) => c.name)];
+  const effCity = effectiveSelectedCity();
+  const list = isAdminUser()
+    ? [ALL_CITIES, ...activeCities().map((c) => c.name)]
+    : activeCities().map((c) => c.name);
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="city-backdrop">
       <div class="modal-sheet">
         <div class="sheet-handle"></div>
         <h2 style="margin:0;font-family:var(--font-display);font-size:20px;">Choose Your City</h2>
-        <p style="margin:4px 0 12px;color:var(--slate-500);font-size:12.5px;">Live cities managed by CityCollab Admin.</p>
-        ${list.length === 1 ? `<div class="empty-card" style="padding:18px;margin-top:8px;"><p style="margin:0;font-size:12.5px;">No cities configured yet. Admin can add cities anytime.</p></div>` : ""}
+        <p style="margin:4px 0 12px;color:var(--slate-500);font-size:12.5px;">${isAdminUser() ? "Admin view: switch between any Bihar city or All Cities." : "Showing all 19 major Bihar cities for strict local matching."}</p>
+        ${list.length === 0 ? `<div class="empty-card" style="padding:18px;margin-top:8px;"><p style="margin:0;font-size:12.5px;">No cities configured yet. Admin can add cities anytime.</p></div>` : ""}
         ${list.map((name) => `
-          <button class="city-option ${state.selectedCity === name ? "selected" : ""}" data-city="${esc(name)}" type="button">
+          <button class="city-option ${effCity === name ? "selected" : ""}" data-city="${esc(name)}" type="button">
             <span>${name === ALL_CITIES ? "🌐 All Cities" : "📍 " + esc(name)}</span>
-            <span>${state.selectedCity === name ? "✓" : ""}</span>
+            <span>${effCity === name ? "✓" : ""}</span>
           </button>
         `).join("")}
       </div>
@@ -1683,7 +1737,7 @@ function openCityPicker() {
   });
   modalRoot.querySelectorAll("[data-city]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      const city = btn.getAttribute("data-city") || ALL_CITIES;
+      const city = btn.getAttribute("data-city") || (isAdminUser() ? ALL_CITIES : "Bettiah");
       state.selectedCity = city;
       closeModal();
       render();
@@ -1879,8 +1933,8 @@ function renderHeader(title, subtitle, showCityAndBell = true) {
             <div class="city-select-wrap">
               <span class="city-pin-icon" aria-hidden="true">📍</span>
               <select class="city-pill-select" id="header-city-select" aria-label="Filter by city">
-                <option value="${esc(ALL_CITIES)}" ${state.selectedCity === ALL_CITIES ? "selected" : ""}>All Cities</option>
-                ${activeCities().map((ci) => `<option value="${esc(ci.name)}" ${state.selectedCity === ci.name ? "selected" : ""}>${esc(ci.name)}</option>`).join("")}
+                ${isAdminUser() ? `<option value="${esc(ALL_CITIES)}" ${effectiveSelectedCity() === ALL_CITIES ? "selected" : ""}>All Cities</option>` : ""}
+                ${activeCities().map((ci) => `<option value="${esc(ci.name)}" ${effectiveSelectedCity().toLowerCase() === ci.name.toLowerCase() ? "selected" : ""}>${esc(ci.name)}</option>`).join("")}
               </select>
               <svg class="select-chevron light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
             </div>
@@ -2231,13 +2285,17 @@ function renderFeed() {
   const fee = currentUnlockFee();
   const savedCount = isShop ? state.savedCreatorIds.length : state.savedShopIds.length;
 
+  const effCity = effectiveSelectedCity();
+  const effCityLower = String(effCity || "").trim().toLowerCase();
+  const allowAll = isAdminUser() && effCity === ALL_CITIES;
+
   const items = isShop
     ? state.creators
         .filter((c) =>
           c &&
           (c.approved || isProfileVerified(c)) &&
           (!state.showSavedOnly || isSavedItem("creator", c.id)) &&
-          (state.selectedCity === ALL_CITIES || c.city === state.selectedCity) &&
+          (allowAll || String(c.city || "").trim().toLowerCase() === effCityLower) &&
           (state.selectedCategory === ALL_CATEGORIES || c.category === state.selectedCategory) &&
           (!q || `${c.displayName} ${c.category} ${c.city} ${c.bio || ""} ${c.contentLanguage || ""}`.toLowerCase().includes(q))
         )
@@ -2251,7 +2309,7 @@ function renderFeed() {
           s &&
           (s.approved || isProfileVerified(s)) &&
           (!state.showSavedOnly || isSavedItem("shop", s.id)) &&
-          (state.selectedCity === ALL_CITIES || s.city === state.selectedCity) &&
+          (allowAll || String(s.city || "").trim().toLowerCase() === effCityLower) &&
           (state.selectedCategory === ALL_CATEGORIES || s.category === state.selectedCategory) &&
           (!q || `${s.shopName} ${s.campaignTitle} ${s.address || ""} ${s.category} ${s.city}`.toLowerCase().includes(q))
         )
@@ -2267,7 +2325,7 @@ function renderFeed() {
     <div style="background:var(--slate-900);padding:0 16px 12px;">
       <div class="search-box" style="margin-top:0;">
         <span style="color:var(--slate-400);">🔍</span>
-        <input id="feed-search" placeholder="Search ${isShop ? "verified creators" : "shop campaigns"} in ${esc(state.selectedCity)}…" value="${esc(state.searchQuery)}"/>
+        <input id="feed-search" placeholder="Search ${isShop ? "verified creators" : "shop campaigns"} in ${esc(effCity)}…" value="${esc(state.searchQuery)}"/>
       </div>
     </div>
 
@@ -2303,7 +2361,7 @@ function renderFeed() {
       ${items.length === 0 ? `
         <div class="empty-card">
           <div style="font-size:28px;">${state.showSavedOnly ? "♡" : "📍"}</div>
-          <h3>${state.showSavedOnly ? "No saved items yet" : `No verified profiles in ${esc(state.selectedCity)} yet`}</h3>
+          <h3>${state.showSavedOnly ? "No saved items yet" : `No verified profiles in ${esc(effCity)} yet`}</h3>
           <p style="margin:0;font-size:12.5px;">${state.showSavedOnly ? "Tap the heart icon on any card to bookmark favorites here." : `Approved ${isShop ? "creators" : "shop campaigns"} will appear live here as soon as Admin verifies them.`}</p>
         </div>` : isShop ? items.map((c) => {
           const verified = isProfileVerified(c);
@@ -2810,11 +2868,11 @@ function renderAdmin() {
         <strong>Manage Cities (${state.cities.length})</strong>
         <div style="font-size:11.5px;color:var(--slate-500);margin-top:2px;">Add unlimited cities. New cities instantly appear in all dropdowns.</div>
         <div style="display:flex;gap:8px;margin-top:10px;">
-          <input id="new-city-input" class="field-input" placeholder="Type city name (e.g. Muzaffarpur)"/>
+          <input id="new-city-input" class="field-input" placeholder="Type another city (e.g. Hajipur)"/>
           <button class="btn btn-emerald btn-sm" id="add-city-btn" type="button" style="width:auto;white-space:nowrap;">+ Add City</button>
         </div>
       </div>
-      ${state.cities.length === 0 ? `<div class="empty-card"><p style="margin:0;font-size:12.5px;">Using defaults (Bettiah, Motihari, Patna). Add a city above to customize live.</p></div>` : state.cities.map((c) => `
+      ${state.cities.length === 0 ? `<div class="empty-card"><p style="margin:0;font-size:12.5px;">Using all 19 major Bihar Municipal Corporation cities by default. Add a city above to customize live.</p></div>` : state.cities.map((c) => `
         <div class="card" style="display:flex;justify-content:space-between;align-items:center;padding:12px;">
           <span><strong>${esc(c.name)}</strong> · ${c.active ? "Active" : "Hidden"}</span>
           <div style="display:flex;gap:6px;">
@@ -3000,7 +3058,7 @@ function bindMain() {
   });
 
   document.getElementById("header-city-select")?.addEventListener("change", async (e) => {
-    const city = e.target.value || ALL_CITIES;
+    const city = e.target.value || (isAdminUser() ? ALL_CITIES : "Bettiah");
     state.selectedCity = city;
     render();
     if (fb && state.authUser && state.account && !isAdminUser()) {

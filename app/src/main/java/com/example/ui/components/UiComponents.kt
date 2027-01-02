@@ -433,6 +433,7 @@ fun CityPickerPill(
 fun CityPickerBottomSheet(
     cities: List<CityItem>,
     selectedCity: String,
+    allowAllCities: Boolean = false,
     onSelectCity: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -456,13 +457,18 @@ fun CityPickerBottomSheet(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Switch feeds in 1 tap. Cities are managed live by Admin.",
+                text = if (allowAllCities) {
+                    "Admin view: filter any Bihar city or view All Cities."
+                } else {
+                    "All 19 major Bihar cities — strict local city matching."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = Slate500,
             )
             Spacer(modifier = Modifier.height(16.dp))
 
-            val itemsList = listOf(ALL_CITIES_LABEL) + cities.filter { it.active }.map { it.name }
+            val cityNames = cities.filter { it.active }.map { it.name }
+            val itemsList = if (allowAllCities) listOf(ALL_CITIES_LABEL) + cityNames else cityNames
             LazyColumn(
                 contentPadding = PaddingValues(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
