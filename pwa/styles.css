@@ -1556,3 +1556,174 @@ button:disabled {
   color: #F59E0B;
 }
 
+/* Blue Tick Verified Badge on Avatar, Name & Handle */
+.avatar-tick-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.avatar-tick-wrap.avatar-sm .avatar {
+  width: 40px;
+  height: 40px;
+  font-size: 14px;
+}
+
+.avatar-blue-tick {
+  position: absolute;
+  bottom: -2px;
+  right: -2px;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: var(--white);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.22);
+}
+
+.avatar-tick-wrap.avatar-sm .avatar-blue-tick {
+  width: 16px;
+  height: 16px;
+}
+
+.avatar-blue-tick .verified-tick-icon {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+
+.avatar-tick-wrap.avatar-sm .avatar-blue-tick .verified-tick-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.badge-verified-blue {
+  background: #EFF6FF;
+  border-color: #BFDBFE;
+  color: #0369A1;
+}
+
+.pill-blue {
+  background: #EFF6FF;
+  border-color: #BFDBFE;
+  color: #0369A1;
+}
+
+/* Prominent Creator Rate Box */
+.creator-rate-box {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, var(--emerald-soft) 0%, #F0FDF4 100%);
+  border: 1.5px solid var(--emerald-container);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.creator-rate-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--emerald-deep);
+}
+
+.creator-rate-value {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--slate-900);
+}
+
+/* Live Optional Announcement Banner */
+.announcement-bar {
+  background: linear-gradient(90deg, #065F46 0%, #0F766E 100%);
+  color: #FFFFFF;
+  padding: 9px 16px;
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  line-height: 1.35;
+}
+
+/* Animated Green Tick Submission Success Modal */
+.success-backdrop {
+  align-items: center;
+  padding: 20px;
+}
+
+.success-sheet {
+  max-width: 360px;
+  border-radius: 26px;
+  padding: 28px 22px 24px;
+  text-align: center;
+  animation: cc-modal-pop 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.success-tick-ring {
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  background: rgba(22, 163, 74, 0.14);
+  display: grid;
+  place-items: center;
+  margin: 0 auto 14px;
+  animation: cc-ring-pulse 1.2s ease-out infinite;
+}
+
+.success-tick-svg {
+  width: 68px;
+  height: 68px;
+  display: block;
+}
+
+.success-tick-circle {
+  transform-origin: center;
+  animation: cc-circle-pop 0.36s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+.success-tick-check {
+  stroke-dasharray: 42;
+  stroke-dashoffset: 42;
+  animation: cc-check-draw 0.42s ease-out 0.2s forwards;
+}
+
+.success-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 700;
+  color: var(--slate-900);
+}
+
+.success-sub {
+  margin: 8px 0 18px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--slate-600);
+}
+
+@keyframes cc-modal-pop {
+  from { opacity: 0; transform: scale(0.92) translateY(10px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes cc-circle-pop {
+  0% { transform: scale(0.6); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes cc-check-draw {
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes cc-ring-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.32); }
+  70% { box-shadow: 0 0 0 14px rgba(22, 163, 74, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(22, 163, 74, 0); }
+}
+
+

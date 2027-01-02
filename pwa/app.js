@@ -32,6 +32,8 @@ const DEFAULT_SETTINGS = {
   unlockFee: 49,
   adminDisplayName: "CityCollab",
   refundPolicyText: "₹49 Unlock · Refund Guarantee if creator cancels",
+  supportWhatsapp: "",
+  announcementBanner: "",
   qrImageUrl: DEFAULT_QR_PATH,
   qrCodeBase64: "",
   fcmEnabled: true
@@ -83,7 +85,7 @@ const CONTENT_LANGUAGES = ["Hindi", "Bhojpuri", "English", "Hinglish"];
 
 const VERIFIED_TICK_SVG = `
 <svg class="verified-tick-icon" width="16" height="16" viewBox="0 0 24 24" aria-label="Verified" role="img">
-  <circle cx="12" cy="12" r="11" fill="#16a34a"/>
+  <circle cx="12" cy="12" r="11" fill="#1d9bf0"/>
   <path d="M7.5 12.4l3 3 6.2-6.4" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>`;
 
@@ -94,12 +96,23 @@ const HEART_SVG = (filled) => `
 
 function isProfileVerified(profile) {
   if (!profile) return false;
-  if (typeof profile.isVerified === "boolean") return profile.isVerified;
-  return profile.approved === true;
+  if (profile.isVerified === true) return true;
+  if (String(profile.status || "").toLowerCase() === "approved") return true;
+  if (profile.isVerified === false) return false;
+  if (String(profile.status || "").toLowerCase() === "pending") return false;
+  return String(profile.approvalStatus || "").toLowerCase() === "approved" || profile.approved === true;
+}
+
+function renderAvatarWithTick(innerHtml, verified, extraClass = "") {
+  return `
+    <div class="avatar-tick-wrap ${extraClass}">
+      <div class="avatar">${innerHtml}</div>
+      ${verified ? `<span class="avatar-blue-tick" aria-label="Verified">${VERIFIED_TICK_SVG}</span>` : ""}
+    </div>`;
 }
 
 const VERIFIED_BADGE_HTML = (label = "Verified") => `
-<span class="badge-admin-pill">
+<span class="badge-admin-pill badge-verified-blue">
   ${VERIFIED_TICK_SVG}
   ${esc(label)}
 </span>`;
@@ -281,10 +294,76 @@ function cityTopic(city) {
   return "city_" + String(city || "all").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 }
 
+function currentUnlockFee() {
+  const raw = Number(state.settings?.unlockFee);
+  return Number.isFinite(raw) && raw >= 0 ? Math.round(raw) : DEFAULT_SETTINGS.unlockFee;
+}
+
+function supportWhatsappUrl() {
+  const digits = String(state.settings?.supportWhatsapp || "").replace(/\D+/g, "");
+  if (digits.length < 10) return "";
+  const num = digits.length === 10 ? `91${digits}` : digits;
+  return `https://wa.me/${num}`;
+}
+
 function trustCopy() {
-  const fee = Number(state.settings?.unlockFee || DEFAULT_SETTINGS.unlockFee);
+  const fee = currentUnlockFee();
   const policy = state.settings?.refundPolicyText || DEFAULT_SETTINGS.refundPolicyText;
   return policy.includes("₹") ? policy : `₹${fee} Unlock · ${policy}`;
+}
+
+function playSuccessChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99]; // C5, E5, G5 pleasant confirmation chime
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, now + i * 0.11);
+      gain.gain.setValueAtTime(0.0001, now + i * 0.11);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + i * 0.11 + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.11 + 0.36);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.11);
+      osc.stop(now + i * 0.11 + 0.4);
+    });
+    setTimeout(() => { try { ctx.close(); } catch (_) {} }, 1200);
+  } catch (_) {}
+}
+
+function showSubmissionSuccessModal(roleLabel = "Profile") {
+  const modalRoot = document.getElementById("modal-root");
+  if (!modalRoot) return;
+  playSuccessChime();
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop success-backdrop" id="success-backdrop">
+      <div class="modal-sheet success-sheet" role="dialog" aria-modal="true" aria-label="Successfully submitted">
+        <div class="success-tick-ring">
+          <svg class="success-tick-svg" viewBox="0 0 64 64" aria-hidden="true">
+            <circle class="success-tick-circle" cx="32" cy="32" r="28" fill="#16A34A"/>
+            <path class="success-tick-check" d="M20 33.5l8.2 8.2L44.5 24" fill="none" stroke="#FFFFFF" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <h2 class="success-title">Successfully Submitted!</h2>
+        <p class="success-sub">Your ${esc(roleLabel.toLowerCase())} profile is under review. You’ll receive your Verified Blue Tick as soon as Admin approves it.</p>
+        <button class="btn btn-emerald btn-block" id="success-dashboard-btn" type="button">Return to Dashboard</button>
+      </div>
+    </div>`;
+  const finish = () => {
+    closeModal();
+    state.activeTab = "feed";
+    render();
+  };
+  modalRoot.querySelector("#success-dashboard-btn")?.addEventListener("click", finish);
+  modalRoot.querySelector("#success-backdrop")?.addEventListener("click", (e) => {
+    if (e.target.id === "success-backdrop") finish();
+  });
 }
 
 function buildUpiUri(scheme, upiId, payeeName, amount, note = "CityCollabUnlock") {
@@ -438,8 +517,8 @@ function dealStatusInfo(chat) {
 }
 
 function pendingCounts() {
-  const pC = state.creators.filter((c) => c && c.approvalStatus === "pending").length;
-  const pS = state.shops.filter((s) => s && s.approvalStatus === "pending").length;
+  const pC = state.creators.filter((c) => c && !isProfileVerified(c) && String(c.approvalStatus || c.status || "pending").toLowerCase() === "pending").length;
+  const pS = state.shops.filter((s) => s && !isProfileVerified(s) && String(s.approvalStatus || s.status || "pending").toLowerCase() === "pending").length;
   const pU = state.unlockRequests.filter((u) => u && u.status === "pending").length;
   const pR = state.refundRequests.filter((r) => r && r.status === "pending").length;
   return { pC, pS, pU, pR, total: pC + pS + pU + pR };
@@ -507,12 +586,12 @@ function visibleNotifications() {
       });
 
     state.creators
-      .filter((c) => c && c.approvalStatus === "pending")
+      .filter((c) => c && !isProfileVerified(c) && String(c.approvalStatus || c.status || "pending").toLowerCase() === "pending")
       .forEach((c) => {
         list.push({
           id: `adm_cr_${c.id}`,
           title: "New Creator Signup Pending",
-          body: `${c.displayName || "Creator"} (${c.city || ""} · ${c.category || ""}) requested Green Tick verification.`,
+          body: `${c.displayName || "Creator"} (${c.city || ""} · ${c.category || ""}) requested Blue Tick verification.`,
           tag: "Pending Creator",
           subTag: "Admin Alert",
           timeMs: safeTimestampMs(c.createdAt || c.updatedAt),
@@ -522,12 +601,12 @@ function visibleNotifications() {
       });
 
     state.shops
-      .filter((s) => s && s.approvalStatus === "pending")
+      .filter((s) => s && !isProfileVerified(s) && String(s.approvalStatus || s.status || "pending").toLowerCase() === "pending")
       .forEach((s) => {
         list.push({
           id: `adm_sh_${s.id}`,
           title: "New Shop Signup Pending",
-          body: `${s.shopName || "Shop"} (${s.city || ""} · ${s.category || ""}) requested Green Tick verification.`,
+          body: `${s.shopName || "Shop"} (${s.city || ""} · ${s.category || ""}) requested Blue Tick verification.`,
           tag: "Pending Shop",
           subTag: "Admin Alert",
           timeMs: safeTimestampMs(s.createdAt || s.updatedAt),
@@ -834,14 +913,22 @@ function bindBaseListeners(uid) {
 
   unsubs.push(
     safeOnSnapshot(
-      doc(db, "settings", "app"),
+      doc(db, "settings", "appConfig"),
       (snap) => {
-        state.settings = snap.exists()
-          ? { ...DEFAULT_SETTINGS, ...snap.data() }
-          : { ...DEFAULT_SETTINGS };
-        render();
+        if (snap.exists()) {
+          state.settings = { ...DEFAULT_SETTINGS, ...snap.data() };
+          render();
+        } else {
+          // Fallback read from legacy settings/app if appConfig not yet saved
+          fb.fsMod.getDoc(doc(db, "settings", "app")).then((legacySnap) => {
+            state.settings = legacySnap.exists()
+              ? { ...DEFAULT_SETTINGS, ...legacySnap.data() }
+              : { ...DEFAULT_SETTINGS };
+            render();
+          }).catch(() => {});
+        }
       },
-      "settings/app"
+      "settings/appConfig"
     )
   );
 
@@ -1057,7 +1144,7 @@ async function ensureAdminSeedDefaults() {
         await setDoc(doc(db, "categories", id), { name, active: true, order, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
       }
     }
-    const sRef = doc(db, "settings", "app");
+    const sRef = doc(db, "settings", "appConfig");
     if (!(await getDoc(sRef)).exists()) {
       await setDoc(sRef, { ...DEFAULT_SETTINGS, updatedAt: serverTimestamp() });
     }
@@ -1139,9 +1226,10 @@ function openCityPicker() {
 function openPaymentModal(chat) {
   const modalRoot = document.getElementById("modal-root");
   if (!modalRoot || !chat) return;
-  const fee = Number(state.settings?.unlockFee || DEFAULT_SETTINGS.unlockFee);
+  const fee = currentUnlockFee();
   const upiId = state.settings?.upiId || DEFAULT_SETTINGS.upiId;
   const payee = state.settings?.adminDisplayName || DEFAULT_SETTINGS.adminDisplayName;
+  const waUrl = supportWhatsappUrl();
   const qrSrc = effectiveQrSrc();
   const upiGeneric = buildUpiUri("upi://pay", upiId, payee, fee);
   const phonePeLink = buildUpiUri("phonepe://pay", upiId, payee, fee);
@@ -1154,8 +1242,8 @@ function openPaymentModal(chat) {
     <div class="modal-backdrop" id="upi-backdrop">
       <div class="modal-sheet">
         <div class="sheet-handle"></div>
-        <h2 style="margin:0;text-align:center;font-family:var(--font-display);font-size:20px;">Hire / Connect — ₹${fee}</h2>
-        <p style="margin:4px 0 10px;text-align:center;color:var(--slate-500);font-size:12.5px;">0% gateway fee · Pay via UPI &amp; submit Screenshot or 12-digit UTR. Returning never auto-unlocks.</p>
+        <h2 style="margin:0;text-align:center;font-family:var(--font-display);font-size:20px;">Unlock Direct Contact — ₹${fee}</h2>
+        <p style="margin:4px 0 10px;text-align:center;color:var(--slate-500);font-size:12.5px;">₹${fee} to unlock direct contact &amp; chat · 0% gateway fee. Pay via UPI &amp; submit Screenshot or 12-digit UTR.</p>
 
         <div class="upi-links-grid">
           <a class="upi-app-btn primary" href="${esc(phonePeLink)}">Pay ₹${fee} via PhonePe</a>
@@ -1184,6 +1272,7 @@ function openPaymentModal(chat) {
 
         <button class="btn btn-emerald btn-block" id="submit-proof-btn" type="button" style="margin-top:14px;">Submit Proof for Admin Verification</button>
         <p class="trust-microcopy">${esc(trustCopy())}</p>
+        ${waUrl ? `<a class="btn btn-outline btn-block btn-sm" href="${esc(waUrl)}" target="_blank" rel="noopener noreferrer" style="margin-top:8px;">Support on WhatsApp</a>` : ""}
       </div>
     </div>`;
 
@@ -1282,6 +1371,7 @@ function openPaymentModal(chat) {
 
 function renderHeader(title, subtitle, showCityAndBell = true) {
   const unread = unreadNotificationCount();
+  const banner = String(state.settings?.announcementBanner || "").trim();
   return `
     <div class="dark-header">
       <div class="header-row">
@@ -1313,7 +1403,8 @@ function renderHeader(title, subtitle, showCityAndBell = true) {
           <span style="font-size:11px;color:var(--slate-400);">Install for faster offline shell &amp; full-screen mode</span>
           <button class="install-pill-btn dark" id="install-app-btn" type="button">Install App</button>
         </div>` : ""}
-    </div>`;
+    </div>
+    ${banner && showCityAndBell ? `<div class="announcement-bar" role="status">📢 <span>${esc(banner)}</span></div>` : ""}`;
 }
 
 function renderLoadingScreen() {
@@ -1551,14 +1642,14 @@ function renderFeed() {
   const cats = [ALL_CATEGORIES, ...activeCategories().map((c) => c.name)];
   const q = state.searchQuery.trim().toLowerCase();
   const isShop = state.activeRole === "shop";
-  const fee = Number(state.settings?.unlockFee || DEFAULT_SETTINGS.unlockFee);
+  const fee = currentUnlockFee();
   const savedCount = isShop ? state.savedCreatorIds.length : state.savedShopIds.length;
 
   const items = isShop
     ? state.creators
         .filter((c) =>
           c &&
-          c.approved &&
+          (c.approved || isProfileVerified(c)) &&
           (!state.showSavedOnly || isSavedItem("creator", c.id)) &&
           (state.selectedCity === ALL_CITIES || c.city === state.selectedCity) &&
           (state.selectedCategory === ALL_CATEGORIES || c.category === state.selectedCategory) &&
@@ -1572,7 +1663,7 @@ function renderFeed() {
     : state.shops
         .filter((s) =>
           s &&
-          s.approved &&
+          (s.approved || isProfileVerified(s)) &&
           (!state.showSavedOnly || isSavedItem("shop", s.id)) &&
           (state.selectedCity === ALL_CITIES || s.city === state.selectedCity) &&
           (state.selectedCategory === ALL_CATEGORIES || s.category === state.selectedCategory) &&
@@ -1617,7 +1708,7 @@ function renderFeed() {
         <div class="onboarding-banner">
           <div>
             <strong>Complete your ${state.activeRole === "creator" ? "Creator" : "Shop"} profile</strong>
-            <span>Set your city &amp; basic details to get your Green Tick badge.</span>
+            <span>Set your city &amp; basic details to get your Blue Tick badge.</span>
           </div>
           <button class="btn btn-emerald btn-sm" id="complete-profile-cta" type="button" style="width:auto;flex-shrink:0;">Complete</button>
         </div>` : ""}
@@ -1631,22 +1722,30 @@ function renderFeed() {
           const verified = isProfileVerified(c);
           const rating = creatorRatingStats(c.userId);
           const saved = isSavedItem("creator", c.id);
+          const creatorRateLabel = c.rateRange || `₹${c.startingPrice || 500}+`;
           return `
         <article class="card">
           <div class="card-top">
-            <div class="avatar">${esc(initialsOf(c.displayName))}</div>
+            ${renderAvatarWithTick(esc(initialsOf(c.displayName)), verified)}
             <div class="card-head-text">
               <div class="name-with-tick">
                 <h3 class="card-name">${esc(c.displayName)}</h3>
                 ${verified ? VERIFIED_TICK_SVG : ""}
               </div>
-              <div class="card-sub">${esc(c.handleMasked)} · Locked until verified</div>
+              <div class="card-sub name-with-tick">
+                <span>${esc(c.handleMasked)}</span>
+                ${verified ? VERIFIED_TICK_SVG : ""}
+              </div>
             </div>
             <button class="heart-btn ${saved ? "saved" : ""}" data-save-kind="creator" data-save-id="${esc(c.id)}" type="button" aria-label="${saved ? "Remove from saved" : "Save creator"}">
               ${HEART_SVG(saved)}
             </button>
           </div>
           ${c.bio ? `<p class="card-bio">${esc(c.bio)}</p>` : ""}
+          <div class="creator-rate-box">
+            <span class="creator-rate-label">Creator’s Rate</span>
+            <strong class="creator-rate-value">${esc(creatorRateLabel)}</strong>
+          </div>
           <div class="stats-grid">
             <div class="stat-tile"><div class="stat-label">Followers</div><div class="stat-value">${esc(c.followerRange || c.followersLabel)}</div></div>
             <div class="stat-tile"><div class="stat-label">Avg. Views</div><div class="stat-value">${esc(c.avgViewsLabel)}</div></div>
@@ -1654,14 +1753,13 @@ function renderFeed() {
             <div class="stat-tile"><div class="stat-label">City</div><div class="stat-value">${esc(c.city)}</div></div>
           </div>
           <div class="pill-row">
+            ${verified ? `<span class="pill pill-blue">Verified</span>` : ""}
             ${rating.count > 0 ? `<span class="pill pill-amber">★ ${rating.avg.toFixed(1)} (${rating.count})</span>` : ""}
-            ${c.rateRange ? `<span class="pill pill-emerald">${esc(c.rateRange)}</span>` : `<span class="pill pill-emerald">Starting ₹${esc(c.startingPrice)}</span>`}
-            ${c.followerRange ? `<span class="pill pill-slate">${esc(c.followerRange)}</span>` : ""}
             ${c.contentLanguage ? `<span class="pill pill-slate">${esc(c.contentLanguage)}</span>` : ""}
             ${c.barterAccepted ? `<span class="pill pill-slate">Barter Accepted</span>` : ""}
           </div>
-          <div class="lock-strip">🔒 Real Instagram/YouTube link &amp; WhatsApp number stay hidden until Admin unlocks.</div>
-          <button class="btn btn-emerald btn-block" data-hire="${esc(c.id)}" type="button">Hire / Connect — ₹${fee}</button>
+          <div class="lock-strip">🔒 Real Instagram/YouTube link &amp; WhatsApp stay hidden until unlock. <strong style="color:var(--slate-800);">₹${fee} to unlock direct contact &amp; chat.</strong></div>
+          <button class="btn btn-emerald btn-block" data-hire="${esc(c.id)}" type="button">View Details / Chat</button>
           <p class="trust-microcopy">${esc(trustCopy())}</p>
         </article>`;
         }).join("") : items.map((s) => {
@@ -1672,6 +1770,11 @@ function renderFeed() {
           ${renderShopBanner(s)}
           <div class="card-body">
             <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">
+              ${renderAvatarWithTick(
+                s.avatarBase64 ? `<img src="${esc(s.avatarBase64)}" alt="${esc(s.shopName)}"/>` : esc(initialsOf(s.shopName)),
+                verified,
+                "avatar-sm"
+              )}
               <div style="min-width:0;flex:1;">
                 <div class="name-with-tick" style="font-size:12px;font-weight:700;color:var(--emerald-dark);">
                   <span>${esc(s.shopName)}</span>
@@ -1687,6 +1790,7 @@ function renderFeed() {
             <p class="card-bio">${esc(s.campaignOffer)}</p>
             <div class="pill-row" style="margin-bottom:12px;">
               <span class="pill ${s.barterOffer && !s.budgetAmount ? "pill-amber" : "pill-emerald"}">${esc(s.budgetLabel)}</span>
+              ${verified ? `<span class="pill pill-blue">Verified</span>` : ""}
               <span class="pill pill-slate">Escrow Protected</span>
             </div>
             <button class="btn btn-emerald btn-block" data-apply="${esc(s.id)}" type="button">Apply / Talk to Admin</button>
@@ -1703,16 +1807,20 @@ function renderChats() {
       state.openChatId = null;
       return renderChats();
     }
-    const fee = Number(state.settings?.unlockFee || DEFAULT_SETTINGS.unlockFee);
+    const fee = currentUnlockFee();
     const statusInfo = dealStatusInfo(chat);
     const crProf = state.creators.find((x) => x.userId === chat.creatorUserId);
     const shProf = state.shops.find((x) => x.userId === chat.shopUserId);
     const isChatShop = state.authUser?.uid === chat.shopUserId;
+    const otherVerified = isChatShop ? isProfileVerified(crProf) : isProfileVerified(shProf);
+    const otherName = isChatShop ? chat.creatorName : chat.shopName;
+    const otherImg = !isChatShop && shProf?.avatarBase64 ? `<img src="${esc(shProf.avatarBase64)}" alt="${esc(otherName)}"/>` : esc(initialsOf(otherName));
     return `
       <div class="chat-shell">
         <div class="dark-header">
           <div class="chat-header-row">
             <button class="back-btn" id="chat-back" type="button" aria-label="Back">←</button>
+            ${renderAvatarWithTick(otherImg, chat.unlocked && otherVerified, "avatar-sm")}
             <div style="flex:1;min-width:0;">
               <div style="font-weight:700;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(chat.dealTitle)}</div>
               <div class="name-with-tick" style="font-size:11px;color:var(--slate-400);">
@@ -1744,9 +1852,9 @@ function renderChats() {
             </div>
           </div>` : `
           <div class="chat-banner locked">
-            <strong>🔒 ${chat.unlockStatus === "pending_verification" ? "Pending Review · Proof Submitted" : "Admin-First Chat Active · Contact Locked"}</strong>
-            <div style="margin:4px 0 8px;">Returning from UPI never auto-unlocks. Pay ₹${fee} &amp; submit screenshot or 12-digit UTR.</div>
-            <button class="btn btn-emerald btn-block" id="open-upi-btn" type="button" style="min-height:46px;">${chat.unlockStatus === "pending_verification" ? "View QR / Update Proof" : `Hire / Connect — ₹${fee}`}</button>
+            <strong>🔒 ${chat.unlockStatus === "pending_verification" ? "Pending Review · Proof Submitted" : "Direct Contact Locked"}</strong>
+            <div style="margin:4px 0 8px;">₹${fee} to unlock direct contact &amp; chat. Pay via UPI &amp; submit screenshot or 12-digit UTR for verification.</div>
+            <button class="btn btn-emerald btn-block" id="open-upi-btn" type="button" style="min-height:46px;">${chat.unlockStatus === "pending_verification" ? "View QR / Update Proof" : `Unlock Direct Contact — ₹${fee}`}</button>
           </div>`}
         <div class="messages-area">
           ${state.activeMessages.length === 0 ? `<div class="empty-card"><p style="margin:0;font-size:12.5px;">No messages yet. Say hello to start coordinating via Admin.</p></div>` : state.activeMessages.map((m) => {
@@ -1819,6 +1927,11 @@ function renderProfile() {
   const cats = activeCategories();
   const previewShopName = name || "Your Shop Name";
   const previewImg = pendingAvatarData || p?.avatarBase64 || "";
+  const verified = isProfileVerified(p);
+  const handleOrId = isCreator
+    ? (p?.handleMasked || `@${String(state.authUser?.uid || "creator").slice(0, 8)}`)
+    : `ID: ${String(p?.id || state.authUser?.uid || "").slice(0, 12)}`;
+  const waUrl = supportWhatsappUrl();
 
   return `
     ${renderHeader(isCreator ? "Creator Profile" : "Shop / Business Profile", state.authUser?.email || "", true)}
@@ -1826,16 +1939,30 @@ function renderProfile() {
       ${!isCreator ? `
         <div class="card card-flush">
           ${previewImg
-            ? `<div class="banner-wrap"><img src="${esc(previewImg)}" alt="${esc(previewShopName)}"/></div>`
-            : `<div class="auto-storefront"><div class="auto-storefront-icon">${STOREFRONT_ICON_SVG}</div><h3 class="auto-storefront-name">${esc(previewShopName)}</h3><div class="banner-chip-bl">Auto-Storefront Preview</div></div>`}
+            ? `<div class="banner-wrap"><img src="${esc(previewImg)}" alt="${esc(previewShopName)}"/>${verified ? `<div class="banner-badge-tr">${VERIFIED_BADGE_HTML("Verified")}</div>` : ""}</div>`
+            : `<div class="auto-storefront"><div class="auto-storefront-icon">${STOREFRONT_ICON_SVG}</div><h3 class="auto-storefront-name">${esc(previewShopName)}</h3>${verified ? `<div class="banner-badge-tr">${VERIFIED_BADGE_HTML("Verified")}</div>` : ""}<div class="banner-chip-bl">Auto-Storefront Preview</div></div>`}
+          <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;">
+            ${renderAvatarWithTick(previewImg ? `<img src="${esc(previewImg)}" alt="${esc(previewShopName)}"/>` : esc(initialsOf(previewShopName)), verified)}
+            <div style="flex:1;min-width:0;">
+              <div class="name-with-tick"><strong style="font-size:15px;">${esc(previewShopName)}</strong>${verified ? VERIFIED_TICK_SVG : ""}</div>
+              <div class="name-with-tick" style="font-size:12px;color:var(--slate-500);margin-top:2px;"><span>${esc(handleOrId)}</span>${verified ? VERIFIED_TICK_SVG : ""}</div>
+              <div style="font-size:12px;color:${verified ? "#0369A1" : "var(--slate-500)"};font-weight:${verified ? "700" : "500"};margin-top:2px;">
+                ${verified ? "Verified / Approved Account" : p ? "Under Review" : "Submit profile to get Blue Tick"}
+              </div>
+            </div>
+            ${verified ? VERIFIED_BADGE_HTML("Verified") : ""}
+          </div>
         </div>` : `
         <div class="card" style="display:flex;align-items:center;gap:12px;">
-          <div class="avatar">${esc(initialsOf(name))}</div>
+          ${renderAvatarWithTick(esc(initialsOf(name)), verified)}
           <div style="flex:1;min-width:0;">
-            <strong style="font-size:15px;">${esc(name || "Creator")}</strong>
-            <div style="font-size:12px;color:var(--slate-500);margin-top:2px;">${p?.approved ? "✓ Green Tick Approved" : p ? "Pending Admin Verification" : "Submit profile for Green Tick"}</div>
+            <div class="name-with-tick"><strong style="font-size:15px;">${esc(name || "Creator")}</strong>${verified ? VERIFIED_TICK_SVG : ""}</div>
+            <div class="name-with-tick" style="font-size:12px;color:var(--slate-500);margin-top:2px;"><span>${esc(handleOrId)}</span>${verified ? VERIFIED_TICK_SVG : ""}</div>
+            <div style="font-size:12px;color:${verified ? "#0369A1" : "var(--slate-500)"};font-weight:${verified ? "700" : "500"};margin-top:2px;">
+              ${verified ? "Verified / Approved Account" : p ? "Under Review" : "Submit profile to get Blue Tick"}
+            </div>
           </div>
-          ${p?.approved ? VERIFIED_BADGE_HTML("Approved") : ""}
+          ${verified ? VERIFIED_BADGE_HTML("Verified") : ""}
         </div>`}
 
       <div class="card">
@@ -1914,9 +2041,10 @@ function renderProfile() {
         <label class="field-label">Instagram / YouTube URL (Admin Only)</label>
         <input id="prof-url" class="field-input" value="${esc(c?.socialUrl || "")}" placeholder="https://instagram.com/yourhandle"/>
 
-        <button class="btn btn-emerald btn-block" id="save-profile-btn" type="button" style="margin-top:14px;">Submit for Green Tick Verification</button>
+        <button class="btn btn-emerald btn-block" id="save-profile-btn" type="button" style="margin-top:14px;">Submit for Blue Tick Verification</button>
       </div>
 
+      ${waUrl ? `<a class="btn btn-outline btn-block" href="${esc(waUrl)}" target="_blank" rel="noopener noreferrer">💬 Support on WhatsApp</a>` : ""}
       ${state.installAvailable ? `<button class="btn btn-outline btn-block" id="install-app-btn" type="button">⬇ Install CityCollab App</button>` : ""}
       <button class="btn btn-danger-outline btn-block" id="signout-btn" type="button">Sign Out</button>
     </div>`;
@@ -1926,7 +2054,8 @@ function renderAdmin() {
   // Strictly forbidden unless Firestore users/{uid}.role === "admin"
   if (!isAdminUser()) return "";
   const counts = pendingCounts();
-  const tabs = [`Approvals (${counts.pC + counts.pS})`, "Cities & Tags", `Unlocks & Refunds (${counts.pU + counts.pR})`, "Chats & Push", "App Settings"];
+  const fee = currentUnlockFee();
+  const tabs = [`Approvals (${counts.pC + counts.pS})`, "Manage Cities & Tags", `Unlocks & Refunds (${counts.pU + counts.pR})`, "Chats & Push", "App Settings"];
   let body = "";
 
   if (state.adminTab === 0) {
@@ -1936,13 +2065,15 @@ function renderAdmin() {
         const priv = state.adminPrivateContacts[c.userId];
         const verified = isProfileVerified(c);
         return `<div class="card">
-          <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">
-            <div>
+          <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;">
+            ${renderAvatarWithTick(esc(initialsOf(c.displayName)), verified, "avatar-sm")}
+            <div style="flex:1;min-width:0;">
               <div class="name-with-tick"><strong>${esc(c.displayName)}</strong>${verified ? VERIFIED_TICK_SVG : ""}</div>
+              <div class="name-with-tick" style="font-size:11px;color:var(--slate-500);"><span>${esc(c.handleMasked || c.id)}</span>${verified ? VERIFIED_TICK_SVG : ""}</div>
               <div style="font-size:11.5px;color:var(--slate-500);">${esc(c.city)} · ${esc(c.category)} · ${esc(c.followerRange || c.followersLabel)}${c.contentLanguage ? ` · ${esc(c.contentLanguage)}` : ""}</div>
               ${c.rateRange ? `<div style="font-size:11.5px;color:var(--emerald-deep);margin-top:2px;">Rate: ${esc(c.rateRange)}</div>` : ""}
             </div>
-            ${verified ? VERIFIED_BADGE_HTML("Verified") : `<span class="pill pill-amber">${esc(c.approvalStatus)}</span>`}
+            ${verified ? VERIFIED_BADGE_HTML("Verified") : `<span class="pill pill-amber">${esc(c.status || c.approvalStatus || "pending")}</span>`}
           </div>
           ${priv ? `<div style="font-size:11.5px;color:var(--slate-700);margin-top:8px;background:var(--slate-100);padding:8px 10px;border-radius:10px;">📞 ${esc(priv.phone || "—")} · 🔗 ${esc(priv.socialUrl || "—")}</div>` : ""}
           <div class="row-2" style="margin-top:10px;">
@@ -1956,13 +2087,15 @@ function renderAdmin() {
         const priv = state.adminPrivateContacts[s.userId];
         const verified = isProfileVerified(s);
         return `<div class="card">
-          <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">
-            <div>
+          <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;">
+            ${renderAvatarWithTick(s.avatarBase64 ? `<img src="${esc(s.avatarBase64)}" alt="${esc(s.shopName)}"/>` : esc(initialsOf(s.shopName)), verified, "avatar-sm")}
+            <div style="flex:1;min-width:0;">
               <div class="name-with-tick"><strong>${esc(s.shopName)}</strong>${verified ? VERIFIED_TICK_SVG : ""}</div>
+              <div class="name-with-tick" style="font-size:11px;color:var(--slate-500);"><span>ID: ${esc(String(s.id).slice(0, 14))}</span>${verified ? VERIFIED_TICK_SVG : ""}</div>
               <div style="font-size:11.5px;color:var(--slate-500);">${esc(s.campaignTitle)} · ${esc(s.city)}</div>
               ${s.address ? `<div style="font-size:11.5px;color:var(--slate-500);">📍 ${esc(s.address)}</div>` : ""}
             </div>
-            ${verified ? VERIFIED_BADGE_HTML("Verified") : `<span class="pill pill-amber">${esc(s.approvalStatus)}</span>`}
+            ${verified ? VERIFIED_BADGE_HTML("Verified") : `<span class="pill pill-amber">${esc(s.status || s.approvalStatus || "pending")}</span>`}
           </div>
           ${priv ? `<div style="font-size:11.5px;color:var(--slate-700);margin-top:8px;background:var(--slate-100);padding:8px 10px;border-radius:10px;">📞 ${esc(priv.phone || "—")} · 🔗 ${esc(priv.socialUrl || "—")}</div>` : ""}
           <div class="row-2" style="margin-top:10px;">
@@ -1974,31 +2107,33 @@ function renderAdmin() {
   } else if (state.adminTab === 1) {
     body = `
       <div class="card">
-        <strong>Unlimited Cities</strong>
-        <div style="display:flex;gap:8px;margin-top:8px;">
-          <input id="new-city-input" class="field-input" placeholder="e.g. Muzaffarpur"/>
-          <button class="btn btn-emerald btn-sm" id="add-city-btn" type="button" style="width:auto;">Add</button>
+        <strong>Manage Cities (${state.cities.length})</strong>
+        <div style="font-size:11.5px;color:var(--slate-500);margin-top:2px;">Add unlimited cities. New cities instantly appear in all dropdowns.</div>
+        <div style="display:flex;gap:8px;margin-top:10px;">
+          <input id="new-city-input" class="field-input" placeholder="Type city name (e.g. Muzaffarpur)"/>
+          <button class="btn btn-emerald btn-sm" id="add-city-btn" type="button" style="width:auto;white-space:nowrap;">+ Add City</button>
         </div>
       </div>
-      ${state.cities.map((c) => `
+      ${state.cities.length === 0 ? `<div class="empty-card"><p style="margin:0;font-size:12.5px;">Using defaults (Bettiah, Motihari, Patna). Add a city above to customize live.</p></div>` : state.cities.map((c) => `
         <div class="card" style="display:flex;justify-content:space-between;align-items:center;padding:12px;">
           <span><strong>${esc(c.name)}</strong> · ${c.active ? "Active" : "Hidden"}</span>
           <div style="display:flex;gap:6px;">
             <button class="btn btn-outline btn-sm" data-toggle-city="${esc(c.id)}" type="button" style="width:auto;">${c.active ? "Hide" : "Show"}</button>
-            <button class="btn btn-danger-outline btn-sm" data-del-city="${esc(c.id)}" type="button" style="width:auto;">Del</button>
+            <button class="btn btn-danger-outline btn-sm" data-del-city="${esc(c.id)}" data-name="${esc(c.name)}" type="button" style="width:auto;">Delete</button>
           </div>
         </div>`).join("")}
-      <div class="card" style="margin-top:8px;">
-        <strong>Categories</strong>
-        <div style="display:flex;gap:8px;margin-top:8px;">
-          <input id="new-cat-input" class="field-input" placeholder="e.g. Fitness"/>
-          <button class="btn btn-slate btn-sm" id="add-cat-btn" type="button" style="width:auto;">Add</button>
+      <div class="card" style="margin-top:12px;">
+        <strong>Manage Categories (${state.categories.length})</strong>
+        <div style="font-size:11.5px;color:var(--slate-500);margin-top:2px;">Add unlimited categories. Updates all forms and filter dropdowns live.</div>
+        <div style="display:flex;gap:8px;margin-top:10px;">
+          <input id="new-cat-input" class="field-input" placeholder="Type category name (e.g. Fitness)"/>
+          <button class="btn btn-slate btn-sm" id="add-cat-btn" type="button" style="width:auto;white-space:nowrap;">+ Add Category</button>
         </div>
       </div>
-      ${state.categories.map((c) => `
+      ${state.categories.length === 0 ? `<div class="empty-card"><p style="margin:0;font-size:12.5px;">Using default categories. Add a category above to customize live.</p></div>` : state.categories.map((c) => `
         <div class="card" style="display:flex;justify-content:space-between;align-items:center;padding:12px;">
           <span><strong>${esc(c.name)}</strong></span>
-          <button class="btn btn-danger-outline btn-sm" data-del-cat="${esc(c.id)}" type="button" style="width:auto;">Del</button>
+          <button class="btn btn-danger-outline btn-sm" data-del-cat="${esc(c.id)}" data-name="${esc(c.name)}" type="button" style="width:auto;">Delete</button>
         </div>`).join("")}`;
   } else if (state.adminTab === 2) {
     body = `
@@ -2019,7 +2154,7 @@ function renderAdmin() {
           </div>`).join("")}` : ""}
       <h3 style="margin:8px 0 6px;font-size:15px;">Unlock Payment Proofs (${state.unlockRequests.length})</h3>
       ${state.unlockRequests.length === 0
-        ? `<div class="empty-card"><h3>No ₹49 unlock requests yet</h3></div>`
+        ? `<div class="empty-card"><h3>No ₹${fee} unlock requests yet</h3></div>`
         : state.unlockRequests.map((r) => `
             <div class="card">
               <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
@@ -2037,10 +2172,13 @@ function renderAdmin() {
         <strong>Broadcast Notification</strong>
         <input id="bc-title" class="field-input" style="margin-top:8px;" placeholder="Alert title"/>
         <input id="bc-body" class="field-input" style="margin-top:8px;" placeholder="Message"/>
-        <select id="bc-city" class="field-select" style="margin-top:8px;">
-          <option value="${ALL_CITIES}">All Cities</option>
-          ${activeCities().map((c) => `<option value="${esc(c.name)}">${esc(c.name)}</option>`).join("")}
-        </select>
+        <div class="select-wrap" style="margin-top:8px;">
+          <select id="bc-city" class="field-select">
+            <option value="${ALL_CITIES}">All Cities</option>
+            ${activeCities().map((c) => `<option value="${esc(c.name)}">${esc(c.name)}</option>`).join("")}
+          </select>
+          <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </div>
         <button class="btn btn-emerald btn-block" id="bc-send-btn" type="button" style="margin-top:10px;">Send Broadcast</button>
       </div>
       ${state.chats.map((c) => `
@@ -2055,23 +2193,29 @@ function renderAdmin() {
     const previewQr = pendingQrData || effectiveQrSrc();
     body = `
       <div class="card">
-        <strong>Live App Settings (settings/app)</strong>
-        <label class="field-label">Unlock Fee (₹)</label>
+        <strong>App Settings / Payment Controls</strong>
+        <div style="font-size:11.5px;color:var(--slate-500);margin-top:2px;">Saved live to Firestore <code>settings/appConfig</code></div>
+        <label class="field-label">Unlock Fee Amount (₹)</label>
         <input id="set-fee" class="field-input" type="number" min="0" value="${esc(state.settings.unlockFee)}"/>
-        <label class="field-label">Admin UPI ID</label>
-        <input id="set-upi" class="field-input" value="${esc(state.settings.upiId)}"/>
+        <label class="field-label">UPI ID (upiId)</label>
+        <input id="set-upi" class="field-input" value="${esc(state.settings.upiId)}" placeholder="e.g. 7361904475@ybl"/>
         <label class="field-label">Payee Display Name</label>
         <input id="set-name" class="field-input" value="${esc(state.settings.adminDisplayName)}"/>
-        <label class="field-label">Trust Micro-copy</label>
-        <input id="set-policy" class="field-input" value="${esc(state.settings.refundPolicyText)}"/>
-        <label class="field-label">QR Image URL (Default: ${esc(DEFAULT_QR_PATH)})</label>
+        <label class="field-label">Refund / Support Policy Text</label>
+        <textarea id="set-policy" class="field-textarea" rows="2">${esc(state.settings.refundPolicyText)}</textarea>
+        <label class="field-label">Support WhatsApp Number (optional)</label>
+        <input id="set-whatsapp" class="field-input" inputmode="tel" value="${esc(state.settings.supportWhatsapp || "")}" placeholder="e.g. 917361904475"/>
+        <label class="field-label">Hero / Announcement Banner Text (optional — blank to hide)</label>
+        <input id="set-banner" class="field-input" maxlength="260" value="${esc(state.settings.announcementBanner || "")}" placeholder="e.g. Festive Offer: Instant Blue Tick verification active!"/>
+        <label class="field-label">Payment QR Image URL</label>
         <input id="set-qr-url" class="field-input" value="${esc(state.settings.qrImageUrl || DEFAULT_QR_PATH)}"/>
-        <label class="field-label">Upload / Replace QR Code Image (Auto 80–120 KB)</label>
+        <label class="field-label">Upload / Replace Payment QR Code Image (Auto 80–120 KB)</label>
         <input id="set-qr-file" type="file" accept="image/*" class="field-input"/>
         <div style="text-align:center;margin-top:10px;">
           <img class="qr-image" id="admin-qr-preview" src="${esc(previewQr)}" alt="UPI QR preview"/>
+          ${pendingQrData || state.settings.qrCodeBase64 ? `<button class="btn btn-outline btn-sm" id="clear-qr-btn" type="button">Reset QR to URL / Default</button>` : ""}
         </div>
-        <button class="btn btn-emerald btn-block" id="save-settings-btn" type="button" style="margin-top:12px;">Save App Settings</button>
+        <button class="btn btn-emerald btn-block" id="save-settings-btn" type="button" style="margin-top:14px;">Save All Settings</button>
       </div>`;
   }
 
@@ -2474,7 +2618,9 @@ function bindMain() {
             contentLanguage: String(document.getElementById("prof-language")?.value || CONTENT_LANGUAGES[0]).slice(0, 30),
             approved: false,
             isVerified: false,
+            status: "pending",
             approvalStatus: "pending",
+            verificationStatus: "pending",
             updatedAt: serverTimestamp()
           }
         : {
@@ -2488,7 +2634,10 @@ function bindMain() {
             budgetAmount: price,
             barterOffer: barter,
             approved: false,
+            isVerified: false,
+            status: "pending",
             approvalStatus: "pending",
+            verificationStatus: "pending",
             ...(pendingAvatarData ? { avatarBase64: pendingAvatarData } : {}),
             updatedAt: serverTimestamp()
           };
@@ -2519,8 +2668,8 @@ function bindMain() {
 
       pendingAvatarData = "";
       state.showOnboardingPrompt = false;
-      showToast("Submitted for Admin Green Tick verification!");
       render();
+      showSubmissionSuccessModal(isCr ? "Creator" : "Shop");
     } catch (err) {
       showToast(err?.message || "Could not save profile.");
     }
@@ -2554,10 +2703,19 @@ function bindMain() {
         const profId = b.getAttribute("data-adm-cr");
         const existing = state.creators.find((x) => x.id === profId);
         const wasVerified = isProfileVerified(existing);
-        await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "creator_profiles", profId), {
-          approved: ok ? true : wasVerified ? Boolean(existing?.approved) : false,
-          isVerified: ok,
-          approvalStatus: ok ? "approved" : wasVerified ? "approved" : "rejected",
+        await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "creator_profiles", profId), ok ? {
+          approved: true,
+          isVerified: true,
+          status: "approved",
+          approvalStatus: "approved",
+          verificationStatus: "verified",
+          updatedAt: fb.fsMod.serverTimestamp()
+        } : {
+          approved: wasVerified ? Boolean(existing?.approved) : false,
+          isVerified: false,
+          status: "pending",
+          approvalStatus: wasVerified ? "pending" : "rejected",
+          verificationStatus: "unverified",
           updatedAt: fb.fsMod.serverTimestamp()
         });
         if (uid) {
@@ -2567,8 +2725,8 @@ function bindMain() {
           }).catch(() => {});
           if (ok) {
             await fb.fsMod.addDoc(fb.fsMod.collection(fb.db, "notifications"), {
-              title: "Green Tick Verified ✓",
-              body: "Your Creator profile is now verified with the Green Tick badge!",
+              title: "Blue Tick Verified ✓",
+              body: "Your Creator profile is now verified with the Blue Tick badge!",
               targetCity: city,
               targetRole: "creator",
               recipientUid: uid,
@@ -2578,7 +2736,7 @@ function bindMain() {
             });
           }
         }
-        showToast(ok ? "Creator verified with Green Tick!" : wasVerified ? "Green Tick removed (unverified)." : "Rejected.");
+        showToast(ok ? "Creator verified with Blue Tick!" : wasVerified ? "Blue Tick removed (set to pending)." : "Rejected.");
       } catch (err) {
         showToast(err?.message || "Action failed.");
       }
@@ -2594,10 +2752,19 @@ function bindMain() {
         const profId = b.getAttribute("data-adm-sh");
         const existing = state.shops.find((x) => x.id === profId);
         const wasVerified = isProfileVerified(existing);
-        await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "shop_profiles", profId), {
-          approved: ok ? true : wasVerified ? Boolean(existing?.approved) : false,
-          isVerified: ok,
-          approvalStatus: ok ? "approved" : wasVerified ? "approved" : "rejected",
+        await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "shop_profiles", profId), ok ? {
+          approved: true,
+          isVerified: true,
+          status: "approved",
+          approvalStatus: "approved",
+          verificationStatus: "verified",
+          updatedAt: fb.fsMod.serverTimestamp()
+        } : {
+          approved: wasVerified ? Boolean(existing?.approved) : false,
+          isVerified: false,
+          status: "pending",
+          approvalStatus: wasVerified ? "pending" : "rejected",
+          verificationStatus: "unverified",
           updatedAt: fb.fsMod.serverTimestamp()
         });
         if (uid) {
@@ -2607,8 +2774,8 @@ function bindMain() {
           }).catch(() => {});
           if (ok) {
             await fb.fsMod.addDoc(fb.fsMod.collection(fb.db, "notifications"), {
-              title: "Green Tick Verified ✓",
-              body: "Your Shop profile is now verified with the Green Tick badge!",
+              title: "Blue Tick Verified ✓",
+              body: "Your Shop profile is now verified with the Blue Tick badge!",
               targetCity: city,
               targetRole: "shop",
               recipientUid: uid,
@@ -2618,7 +2785,7 @@ function bindMain() {
             });
           }
         }
-        showToast(ok ? "Shop verified with Green Tick!" : wasVerified ? "Green Tick removed (unverified)." : "Rejected.");
+        showToast(ok ? "Shop verified with Blue Tick!" : wasVerified ? "Blue Tick removed (set to pending)." : "Rejected.");
       } catch (err) {
         showToast(err?.message || "Action failed.");
       }
@@ -2650,10 +2817,11 @@ function bindMain() {
     });
   });
 
-  document.getElementById("add-city-btn")?.addEventListener("click", async () => {
+  const addCityAction = async () => {
     try {
-      const name = String(document.getElementById("new-city-input")?.value || "").trim();
-      if (!name) return;
+      const input = document.getElementById("new-city-input");
+      const name = String(input?.value || "").trim();
+      if (!name) return showToast("Enter a city name first.");
       await fb.fsMod.setDoc(fb.fsMod.doc(fb.db, "cities", slugId(name)), {
         name: name.slice(0, 60),
         active: true,
@@ -2661,9 +2829,20 @@ function bindMain() {
         createdAt: fb.fsMod.serverTimestamp(),
         updatedAt: fb.fsMod.serverTimestamp()
       });
-      showToast(`Added ${name}`);
+      if (input) {
+        input.value = "";
+        input.focus();
+      }
+      showToast(`Added city: ${name}`);
     } catch (err) {
       showToast(err?.message || "Could not add city.");
+    }
+  };
+  document.getElementById("add-city-btn")?.addEventListener("click", addCityAction);
+  document.getElementById("new-city-input")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      addCityAction();
     }
   });
 
@@ -2685,17 +2864,21 @@ function bindMain() {
   document.querySelectorAll("[data-del-city]").forEach((b) => {
     b.addEventListener("click", async () => {
       try {
+        const name = b.getAttribute("data-name") || "";
         await fb.fsMod.deleteDoc(fb.fsMod.doc(fb.db, "cities", b.getAttribute("data-del-city")));
+        if (name && state.selectedCity === name) state.selectedCity = ALL_CITIES;
+        showToast(name ? `Deleted city: ${name}` : "City deleted.");
       } catch (err) {
         showToast(err?.message || "Could not delete city.");
       }
     });
   });
 
-  document.getElementById("add-cat-btn")?.addEventListener("click", async () => {
+  const addCatAction = async () => {
     try {
-      const name = String(document.getElementById("new-cat-input")?.value || "").trim();
-      if (!name) return;
+      const input = document.getElementById("new-cat-input");
+      const name = String(input?.value || "").trim();
+      if (!name) return showToast("Enter a category name first.");
       await fb.fsMod.setDoc(fb.fsMod.doc(fb.db, "categories", slugId(name)), {
         name: name.slice(0, 60),
         active: true,
@@ -2703,16 +2886,30 @@ function bindMain() {
         createdAt: fb.fsMod.serverTimestamp(),
         updatedAt: fb.fsMod.serverTimestamp()
       });
-      showToast(`Added ${name}`);
+      if (input) {
+        input.value = "";
+        input.focus();
+      }
+      showToast(`Added category: ${name}`);
     } catch (err) {
       showToast(err?.message || "Could not add category.");
+    }
+  };
+  document.getElementById("add-cat-btn")?.addEventListener("click", addCatAction);
+  document.getElementById("new-cat-input")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      addCatAction();
     }
   });
 
   document.querySelectorAll("[data-del-cat]").forEach((b) => {
     b.addEventListener("click", async () => {
       try {
+        const name = b.getAttribute("data-name") || "";
         await fb.fsMod.deleteDoc(fb.fsMod.doc(fb.db, "categories", b.getAttribute("data-del-cat")));
+        if (name && state.selectedCategory === name) state.selectedCategory = ALL_CATEGORIES;
+        showToast(name ? `Deleted category: ${name}` : "Category deleted.");
       } catch (err) {
         showToast(err?.message || "Could not delete category.");
       }
@@ -2798,21 +2995,37 @@ function bindMain() {
     }
   });
 
+  document.getElementById("clear-qr-btn")?.addEventListener("click", () => {
+    pendingQrData = "";
+    const preview = document.getElementById("admin-qr-preview");
+    const urlVal = String(document.getElementById("set-qr-url")?.value || "").trim() || DEFAULT_QR_PATH;
+    if (preview) preview.setAttribute("src", urlVal);
+    showToast("Uploaded QR cleared — click Save All Settings to apply.");
+  });
+
   document.getElementById("save-settings-btn")?.addEventListener("click", async () => {
     try {
+      const feeRaw = Number(document.getElementById("set-fee")?.value);
+      const feeVal = Number.isFinite(feeRaw) && feeRaw >= 0 ? Math.round(feeRaw) : DEFAULT_SETTINGS.unlockFee;
       const payload = {
-        unlockFee: Math.max(0, Math.round(Number(document.getElementById("set-fee")?.value) || 49)),
+        unlockFee: feeVal,
         upiId: String(document.getElementById("set-upi")?.value || "").trim() || DEFAULT_SETTINGS.upiId,
         adminDisplayName: String(document.getElementById("set-name")?.value || "").trim() || DEFAULT_SETTINGS.adminDisplayName,
         refundPolicyText: String(document.getElementById("set-policy")?.value || "").trim() || DEFAULT_SETTINGS.refundPolicyText,
+        supportWhatsapp: String(document.getElementById("set-whatsapp")?.value || "").trim().slice(0, 30),
+        announcementBanner: String(document.getElementById("set-banner")?.value || "").trim().slice(0, 260),
         qrImageUrl: String(document.getElementById("set-qr-url")?.value || "").trim() || DEFAULT_QR_PATH,
         qrCodeBase64: pendingQrData !== null ? pendingQrData : (state.settings?.qrCodeBase64 || ""),
         fcmEnabled: true,
         updatedAt: fb.fsMod.serverTimestamp()
       };
-      await fb.fsMod.setDoc(fb.fsMod.doc(fb.db, "settings", "app"), payload);
+      await fb.fsMod.setDoc(fb.fsMod.doc(fb.db, "settings", "appConfig"), payload);
+      // Mirror to legacy settings/app so older clients stay synced
+      await fb.fsMod.setDoc(fb.fsMod.doc(fb.db, "settings", "app"), payload).catch(() => {});
+      state.settings = { ...DEFAULT_SETTINGS, ...payload };
       pendingQrData = null;
-      showToast("App Settings saved live to settings/app!");
+      showToast("All settings saved live to settings/appConfig!");
+      render();
     } catch (err) {
       showToast(err?.message || "Could not save settings.");
     }
