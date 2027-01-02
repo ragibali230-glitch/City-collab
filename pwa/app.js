@@ -146,6 +146,8 @@ const state = {
   firebaseConfigured: hasFirebaseKeys(),
   firebaseReady: false,
   authChecking: hasFirebaseKeys(),
+  signingInUser: false,
+  authError: "",
   fatalError: "",
   signingInRole: null,
   installAvailable: Boolean(window.__ccDeferredInstallPrompt) && !isStandaloneInstalled(),
@@ -169,6 +171,7 @@ const state = {
   savedShopIds: [],
   ratings: [],
   refundRequests: [],
+  creatorPitches: [],
   myCreatorProfile: null,
   myShopProfile: null,
   myPrivateContact: null,
@@ -199,15 +202,13 @@ let fcmInstance = null;
 let fcmSwReg = null;
 let lastPrivilegeMode = null;
 let authTimeoutId = null;
-let pendingLoginRole = null;
+let authBootRunning = false;
 let pendingAvatarData = "";
 let pendingQrData = null;
 
 try {
-  const savedPending = sessionStorage.getItem("cc_pending_role");
-  if (savedPending === "creator" || savedPending === "shop") {
-    pendingLoginRole = savedPending;
-  }
+  // Clean up any legacy sessionStorage key from older builds
+  sessionStorage.removeItem("cc_pending_role");
 } catch (_) {}
 
 /* --- SAFE HELPERS --- */
@@ -300,16 +301,40 @@ function parseFollowerInput(raw) {
   return { count, label: trimmed.slice(0, 20) || compactNum(count) };
 }
 
-function maskHandle(raw) {
-  const clean = String(raw || "")
-    .trim()
-    .replace(/^https?:\/\/(www\.)?(instagram\.com|youtube\.com)\/@?/i, "")
-    .replace(/^@/, "")
-    .split("?")[0]
-    .replace(/\/+$/, "");
-  if (!clean) return "@cr***tor";
-  if (clean.length <= 3) return "@" + clean[0] + "***";
-  return "@" + clean.slice(0, 2) + "***" + clean.slice(-Math.min(3, clean.length - 2));
+function generateBrandedHandle(name, _city = "", uid = "") {
+  const cleanName = String(name || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "")
+    .slice(0, 12) || "user";
+  const seed = String(uid || name || "1");
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) % 99;
+  }
+  const suffix = (hash % 99) + 1;
+  return `@city_${cleanName}${suffix}`;
+}
+
+function getPendingRole() {
+  try {
+    const val = localStorage.getItem("pendingRole");
+    return val === "creator" || val === "shop" ? val : "";
+  } catch (_) {
+    return "";
+  }
+}
+
+function setPendingRole(role) {
+  try {
+    localStorage.setItem("pendingRole", role === "creator" ? "creator" : "shop");
+  } catch (_) {}
+}
+
+function clearPendingRole() {
+  try {
+    localStorage.removeItem("pendingRole");
+    sessionStorage.removeItem("cc_pending_role");
+  } catch (_) {}
 }
 
 function slugId(raw) {
@@ -799,7 +824,8 @@ function pendingCounts() {
   const pS = state.shops.filter((s) => s && !isProfileVerified(s) && String(s.approvalStatus || s.status || "pending").toLowerCase() === "pending").length;
   const pU = state.unlockRequests.filter((u) => u && u.status === "pending").length;
   const pR = state.refundRequests.filter((r) => r && r.status === "pending").length;
-  return { pC, pS, pU, pR, total: pC + pS + pU + pR };
+  const pP = state.creatorPitches.filter((p) => p && p.status === "pending").length;
+  return { pC, pS, pU, pR, pP, total: pC + pS + pU + pR + pP };
 }
 
 function visibleNotifications() {
@@ -831,7 +857,7 @@ function visibleNotifications() {
     }
   });
 
-  // Live Admin-only alerts derived directly from pending signups & ₹49 unlock requests
+  // Live Admin-only alerts derived directly from pending signups, ₹49 unlocks, and ₹21 pitches
   if (admin) {
     state.refundRequests
       .filter((r) => r && r.status === "pending")
@@ -844,7 +870,7 @@ function visibleNotifications() {
           subTag: "Admin Alert",
           timeMs: safeTimestampMs(r.createdAt),
           actionTab: "admin",
-          actionAdminTab: 3
+          actionAdminTab: 2
         });
       });
 
@@ -855,9 +881,24 @@ function visibleNotifications() {
           id: `adm_unlock_${r.id}`,
           title: `New ₹${r.amount || 49} Unlock Request`,
           body: `${r.requesterName || "Shop"} → ${r.targetName || "Creator"} (${r.city || ""}) · Proof: ${String(r.proofType || "utr").toUpperCase()}`,
-          tag: "Pending Review",
+          tag: "₹49 Unlock",
           subTag: "Admin Alert",
           timeMs: safeTimestampMs(r.createdAt),
+          actionTab: "admin",
+          actionAdminTab: 2
+        });
+      });
+
+    state.creatorPitches
+      .filter((p) => p && p.status === "pending")
+      .forEach((p) => {
+        list.push({
+          id: `adm_pitch_${p.id}`,
+          title: `New ₹${p.amount || 21} Creator Pitch`,
+          body: `${p.creatorName || "Creator"} → ${p.shopName || "Shop"} (${p.shopCity || ""}) · ${p.pitchMessage || ""}`,
+          tag: "₹21 Pitch",
+          subTag: "Admin Alert",
+          timeMs: safeTimestampMs(p.createdAt),
           actionTab: "admin",
           actionAdminTab: 3
         });
@@ -869,7 +910,7 @@ function visibleNotifications() {
         list.push({
           id: `adm_cr_${c.id}`,
           title: "New Creator Signup Pending",
-          body: `${c.displayName || "Creator"} (${c.city || ""} · ${c.category || ""}) requested Blue Tick verification.`,
+          body: `${c.displayName || "Creator"} (${c.city || ""} · ${c.category || ""}) requested verification.`,
           tag: "Pending Creator",
           subTag: "Admin Alert",
           timeMs: safeTimestampMs(c.createdAt || c.updatedAt),
@@ -884,7 +925,7 @@ function visibleNotifications() {
         list.push({
           id: `adm_sh_${s.id}`,
           title: "New Shop Signup Pending",
-          body: `${s.shopName || "Shop"} (${s.city || ""} · ${s.category || ""}) requested Blue Tick verification.`,
+          body: `${s.shopName || "Shop"} (${s.city || ""} · ${s.category || ""}) requested verification.`,
           tag: "Pending Shop",
           subTag: "Admin Alert",
           timeMs: safeTimestampMs(s.createdAt || s.updatedAt),
@@ -969,13 +1010,17 @@ async function triggerInstallPrompt() {
 /* --- LIVE FIREBASE INIT & AUTH --- */
 
 async function initFirebase() {
+  if (authBootRunning) return;
+  authBootRunning = true;
   clearTimeout(authTimeoutId);
   state.fatalError = "";
+  state.authError = "";
 
   if (!hasFirebaseKeys()) {
     state.firebaseConfigured = false;
     state.firebaseReady = false;
     state.authChecking = false;
+    authBootRunning = false;
     render();
     return;
   }
@@ -988,6 +1033,7 @@ async function initFirebase() {
   authTimeoutId = setTimeout(() => {
     if (state.authChecking) {
       state.authChecking = false;
+      state.signingInUser = false;
       state.fatalError = "Timed out connecting to Firebase. Check your internet connection and tap Retry.";
       render();
     }
@@ -1006,6 +1052,25 @@ async function initFirebase() {
     const db = fsMod.getFirestore(app, FIRESTORE_DATABASE_ID);
     fb = { app, auth, db, authMod, fsMod, msgMod };
     state.firebaseReady = true;
+
+    // Persist Google session across mobile PWA launches and redirect flows
+    try {
+      await authMod.setPersistence(auth, authMod.browserLocalPersistence);
+    } catch (persistErr) {
+      console.warn("[CityCollab] setPersistence warning:", persistErr?.code, persistErr?.message);
+    }
+
+    // Complete any pending signInWithRedirect cleanly before settling login UI
+    try {
+      const redirResult = await authMod.getRedirectResult(auth);
+      if (redirResult && redirResult.user) {
+        state.signingInUser = true;
+        render();
+      }
+    } catch (redirErr) {
+      console.warn("[CityCollab] getRedirectResult error:", redirErr);
+      state.authError = `${redirErr?.code || "auth/redirect-error"}: ${redirErr?.message || "Google sign-in redirect failed."}`;
+    }
 
     try {
       const supported = Boolean(
@@ -1036,23 +1101,39 @@ async function initFirebase() {
         state.pushBannerDismissed = false;
 
         if (!user) {
+          state.signingInUser = false;
           state.authChecking = false;
           render();
           return;
         }
 
+        // Immediately show "Signing you in..." loader while Firestore profile resolves
+        state.signingInUser = true;
+        state.authError = "";
+        render();
+
         state.lastSeenNotifMs = loadLastSeenNotif(user.uid);
 
         try {
-          await ensureUserDocument(user);
+          const { isNewUser, roleMismatchMsg } = await ensureUserDocument(user);
           bindBaseListeners(user.uid);
+          if (isNewUser && !isAdminUser()) {
+            state.activeTab = "profile";
+            state.editingProfile = false;
+          }
+          if (roleMismatchMsg) {
+            setTimeout(() => showToast(roleMismatchMsg), 150);
+          }
           if (state.pushSupported && typeof Notification !== "undefined" && Notification.permission === "granted") {
             enablePushNotifications({ silent: true });
           }
         } catch (err) {
           console.error("[CityCollab] Auth bootstrap error:", err);
-          state.fatalError = err?.message || "Could not load your account from Firestore.";
+          const errText = `${err?.code || "firestore/error"}: ${err?.message || "Could not load your account from Firestore."}`;
+          state.authError = errText;
+          state.fatalError = errText;
         } finally {
+          state.signingInUser = false;
           state.authChecking = false;
           render();
         }
@@ -1060,32 +1141,40 @@ async function initFirebase() {
       (err) => {
         clearTimeout(authTimeoutId);
         console.error("[CityCollab] onAuthStateChanged error:", err);
+        state.signingInUser = false;
         state.authChecking = false;
-        state.fatalError = err?.message || "Authentication check failed.";
+        const errText = `${err?.code || "auth/error"}: ${err?.message || "Authentication check failed."}`;
+        state.authError = errText;
+        state.fatalError = errText;
         render();
       }
     );
   } catch (err) {
     clearTimeout(authTimeoutId);
     console.error("[CityCollab] Firebase init failed:", err);
+    state.signingInUser = false;
     state.authChecking = false;
-    state.fatalError = err?.message || "Failed to initialize Firebase. Check your FIREBASE_CONFIG keys and network.";
+    const errText = `${err?.code || "init/error"}: ${err?.message || "Failed to initialize Firebase. Check your FIREBASE_CONFIG keys and network."}`;
+    state.authError = errText;
+    state.fatalError = errText;
     render();
+  } finally {
+    authBootRunning = false;
   }
 }
 
 /*
- * Exact Auth Logic:
- * - Existing user (users/{uid} exists): strictly preserve saved role (including "admin"),
- *   approved status, chats, and payment history untouched.
- * - New user: create users/{uid} with role = button clicked ("creator" or "shop"),
- *   approved: false, and prompt briefly to complete City & profile details.
- * - Client code NEVER assigns role: "admin".
+ * Clean Mobile-Safe Auth Logic:
+ * - Reads intended role from localStorage("pendingRole").
+ * - Existing user: preserves saved role (never blocks Admin testing). If non-admin clicks a different
+ *   role button, informs them cleanly and routes to their existing dashboard.
+ * - New user: creates users/{uid} with uid, email, role, createdAt and opens their profile form immediately.
  */
 async function ensureUserDocument(user) {
-  if (!fb || !user) return;
+  if (!fb || !user) return { isNewUser: false, roleMismatchMsg: "" };
   const { doc, getDoc, setDoc, serverTimestamp } = fb.fsMod;
   const userRef = doc(fb.db, "users", user.uid);
+  const pendingRole = getPendingRole();
   const snap = await getDoc(userRef);
 
   if (snap.exists()) {
@@ -1094,14 +1183,25 @@ async function ensureUserDocument(user) {
     state.activeRole = existing.role === "creator" ? "creator" : "shop";
     state.selectedCity = existing.selectedCity || ALL_CITIES;
     clearPendingRole();
-    return;
+    let roleMismatchMsg = "";
+    if (
+      existing.role !== "admin" &&
+      pendingRole &&
+      pendingRole !== existing.role
+    ) {
+      const existingLabel = existing.role === "creator" ? "Creator" : "Shop";
+      roleMismatchMsg = `This Gmail is already registered as a ${existingLabel}. Please use another Gmail or continue to your existing dashboard.`;
+    }
+    return { isNewUser: false, roleMismatchMsg };
   }
 
-  const chosenRole = pendingLoginRole === "creator" ? "creator" : "shop";
+  const chosenRole = pendingRole === "creator" ? "creator" : "shop";
   clearPendingRole();
 
   const newAccount = {
     userId: user.uid,
+    uid: user.uid,
+    email: String(user.email || "").slice(0, 160),
     displayName: String(user.displayName || "CityCollab User").slice(0, 80),
     role: chosenRole,
     approved: false,
@@ -1116,21 +1216,20 @@ async function ensureUserDocument(user) {
   state.activeRole = chosenRole;
   state.selectedCity = "Bettiah";
   state.showOnboardingPrompt = true;
-}
-
-function clearPendingRole() {
-  pendingLoginRole = null;
-  try { sessionStorage.removeItem("cc_pending_role"); } catch (_) {}
+  return { isNewUser: true, roleMismatchMsg: "" };
 }
 
 async function handleDualGoogleSignIn(roleChoice) {
+  if (state.signingInRole || state.signingInUser) return;
   const safeRole = roleChoice === "creator" ? "creator" : "shop";
   if (!hasFirebaseKeys() || !fb) {
-    showToast("Add your Firebase Web App apiKey & appId in app.js first.");
+    state.authError = "config/missing: Add your Firebase Web App apiKey & appId in app.js first.";
+    render();
     return;
   }
-  pendingLoginRole = safeRole;
-  try { sessionStorage.setItem("cc_pending_role", safeRole); } catch (_) {}
+
+  setPendingRole(safeRole);
+  state.authError = "";
   state.signingInRole = safeRole;
   render();
 
@@ -1138,19 +1237,25 @@ async function handleDualGoogleSignIn(roleChoice) {
     const provider = new fb.authMod.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
     await fb.authMod.signInWithPopup(fb.auth, provider);
+    // onAuthStateChanged takes over and displays "Signing you in..."
   } catch (err) {
     console.warn("[CityCollab] Google sign-in error:", err);
-    state.signingInRole = null;
     if (err?.code === "auth/popup-blocked") {
       try {
         const provider = new fb.authMod.GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: "select_account" });
         await fb.authMod.signInWithRedirect(fb.auth, provider);
         return;
       } catch (redirErr) {
-        showToast(redirErr?.message || "Popup blocked. Allow popups and retry.");
+        state.signingInRole = null;
+        state.authError = `${redirErr?.code || "auth/redirect-failed"}: ${redirErr?.message || "Popup blocked and redirect failed."}`;
+        render();
+        return;
       }
-    } else if (err?.code !== "auth/popup-closed-by-user") {
-      showToast(err?.message || "Sign-in failed. Please retry.");
+    }
+    state.signingInRole = null;
+    if (err?.code !== "auth/popup-closed-by-user" && err?.code !== "auth/cancelled-popup-request") {
+      state.authError = `${err?.code || "auth/error"}: ${err?.message || "Sign-in failed. Please retry."}`;
     }
     render();
   }
@@ -1361,6 +1466,14 @@ function bindRoleScopedListeners(uid, admin) {
       }, "admin_refundRequests")
     );
     roleUnsubs.push(
+      safeOnSnapshot(collection(db, "creatorPitches"), (snap) => {
+        state.creatorPitches = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => safeTimestampMs(b.createdAt) - safeTimestampMs(a.createdAt));
+        render();
+      }, "admin_creatorPitches")
+    );
+    roleUnsubs.push(
       safeOnSnapshot(collection(db, "users"), (snap) => {
         let enabledUsers = 0;
         let totalTokens = 0;
@@ -1427,6 +1540,18 @@ function bindRoleScopedListeners(uid, admin) {
           render();
         },
         "my_refundRequests"
+      )
+    );
+    roleUnsubs.push(
+      safeOnSnapshot(
+        query(collection(db, "creatorPitches"), where("creatorUserId", "==", uid)),
+        (snap) => {
+          state.creatorPitches = snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => safeTimestampMs(b.createdAt) - safeTimestampMs(a.createdAt));
+          render();
+        },
+        "my_creatorPitches"
       )
     );
   }
@@ -1734,12 +1859,12 @@ function renderHeader(title, subtitle, showCityAndBell = true) {
     ${banner && showCityAndBell ? `<div class="announcement-bar" role="status">📢 <span>${esc(banner)}</span></div>` : ""}`;
 }
 
-function renderLoadingScreen() {
+function renderLoadingScreen(label = "Verifying your live session…") {
   return `
     <div class="state-screen">
       <div class="spinner-emerald" role="status" aria-label="Loading CityCollab"></div>
       <h2 class="state-title">CityCollab</h2>
-      <p class="state-sub">Verifying your live session…</p>
+      <p class="state-sub">${esc(label)}</p>
     </div>`;
 }
 
@@ -1772,14 +1897,20 @@ function renderLoginScreen() {
         </div>
         <p class="login-desc">Connect trusted local creators with nearby shops and grow your city business together.</p>
 
+        ${state.authError ? `
+          <div class="auth-error-banner" role="alert">
+            <strong>Sign-in / Database Error</strong>
+            <span>${esc(state.authError)}</span>
+          </div>` : ""}
+
         <button class="google-role-btn creator" id="login-creator-btn" type="button" ${busy ? "disabled" : ""}>
           <span class="google-g-chip">${GOOGLE_G_SVG}</span>
-          <span class="google-btn-label">${state.signingInRole === "creator" ? "Signing in…" : "Creator — Continue with Google"}</span>
+          <span class="google-btn-label">${state.signingInRole === "creator" ? "Signing you in…" : "Creator — Continue with Google"}</span>
         </button>
 
         <button class="google-role-btn shop" id="login-shop-btn" type="button" ${busy ? "disabled" : ""}>
           <span class="google-g-chip">${GOOGLE_G_SVG}</span>
-          <span class="google-btn-label">${state.signingInRole === "shop" ? "Signing in…" : "Shop / Business — Continue with Google"}</span>
+          <span class="google-btn-label">${state.signingInRole === "shop" ? "Signing you in…" : "Shop / Business — Continue with Google"}</span>
         </button>
 
         <div class="login-trust-row">
@@ -1792,6 +1923,179 @@ function renderLoginScreen() {
           <button class="install-pill-btn" id="install-app-btn" type="button">⬇ Install App</button>` : ""}
       </div>
     </div>`;
+}
+
+function openCreatorPitchModal(shop) {
+  const modalRoot = document.getElementById("modal-root");
+  if (!modalRoot || !shop) return;
+  const pitchFee = 21;
+  const upiId = state.settings?.upiId || DEFAULT_SETTINGS.upiId;
+  const payee = state.settings?.adminDisplayName || DEFAULT_SETTINGS.adminDisplayName;
+  const qrSrc = effectiveQrSrc();
+  const upiGeneric = buildUpiUri("upi://pay", upiId, payee, pitchFee, "CityCollabPitch21");
+  const phonePeLink = buildUpiUri("phonepe://pay", upiId, payee, pitchFee, "CityCollabPitch21");
+  const gpayLink = buildUpiUri("tez://upi/pay", upiId, payee, pitchFee, "CityCollabPitch21");
+  const paytmLink = buildUpiUri("paytmmp://pay", upiId, payee, pitchFee, "CityCollabPitch21");
+
+  let proofDataUrl = "";
+
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop" id="pitch-backdrop">
+      <div class="modal-sheet">
+        <div class="sheet-handle"></div>
+        <h2 style="margin:0;text-align:center;font-family:var(--font-display);font-size:20px;">Send Offer to ${esc(shop.shopName)}</h2>
+        <div class="hindi-trust-box pitch" style="margin-top:10px;">
+          इस दुकान तक अपना प्रमोशन ऑफर सीधे पहुँचाने के लिए ₹${pitchFee} प्लेटफ़ॉर्म चार्ज पे करें। हमारी टीम खुद दुकानदार से बात करके आपकी डील सेट करवाएगी। अगर दुकानदार इंटरेस्टेड नहीं होता, तो आप इसी ₹${pitchFee} में दूसरी शॉप को ऑफर भेज सकते हैं या रिफ़ंड ले सकते हैं।
+        </div>
+
+        <label class="field-label">Your Pitch Message (Rate &amp; Deliverable) *</label>
+        <textarea id="pitch-message-input" class="field-textarea" rows="3" maxlength="500" placeholder="e.g. I can shoot 1 high-quality Reel + 2 Stories for ₹800. Available this weekend!"></textarea>
+
+        <div class="upi-links-grid" style="margin-top:10px;">
+          <a class="upi-app-btn primary" href="${esc(phonePeLink)}">Pay ₹${pitchFee} via PhonePe</a>
+          <div class="upi-row-two">
+            <a class="upi-app-btn" href="${esc(gpayLink)}">Google Pay</a>
+            <a class="upi-app-btn" href="${esc(paytmLink)}">Paytm</a>
+          </div>
+          <a class="upi-app-btn emerald-outline" href="${esc(upiGeneric)}">Pay ₹${pitchFee} via Any UPI App</a>
+        </div>
+
+        <div class="qr-box">
+          <img class="qr-image" id="pitch-qr-img" src="${esc(qrSrc)}" alt="CityCollab UPI QR Code"/>
+          <div style="font-size:12.5px;font-weight:700;color:var(--slate-900);">${esc(payee)}</div>
+          <div style="font-size:11.5px;color:var(--slate-500);margin-top:2px;">UPI: ${esc(upiId)}</div>
+          <button class="btn btn-outline btn-sm" id="pitch-copy-upi-btn" type="button" style="margin-top:8px;">Copy UPI</button>
+        </div>
+
+        <label class="field-label" style="margin-top:12px;">Upload ₹${pitchFee} Payment Screenshot (Optional if UTR added)</label>
+        <input id="pitch-proof-file" type="file" accept="image/*" class="field-input"/>
+        <div id="pitch-proof-preview"></div>
+
+        <div class="or-divider">— OR ENTER 12-DIGIT UTR —</div>
+        <input id="pitch-utr-input" class="field-input" inputmode="numeric" maxlength="12" placeholder="12-digit UTR / Ref Number"/>
+
+        <button class="btn btn-emerald btn-block" id="submit-pitch-btn" type="button" style="margin-top:14px;">Submit ₹${pitchFee} Offer &amp; Proof</button>
+      </div>
+    </div>`;
+
+  const qrImg = modalRoot.querySelector("#pitch-qr-img");
+  if (qrImg) {
+    qrImg.addEventListener("error", () => {
+      if (qrImg.getAttribute("src") !== DEFAULT_QR_PATH) qrImg.setAttribute("src", DEFAULT_QR_PATH);
+    });
+  }
+  modalRoot.querySelector("#pitch-backdrop")?.addEventListener("click", (e) => {
+    if (e.target.id === "pitch-backdrop") closeModal();
+  });
+  modalRoot.querySelector("#pitch-copy-upi-btn")?.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(upiId); showToast(`Copied UPI: ${upiId}`); }
+    catch (_) { showToast(`UPI ID: ${upiId}`); }
+  });
+  modalRoot.querySelector("#pitch-proof-file")?.addEventListener("change", async (e) => {
+    const file = e.target?.files?.[0];
+    if (!file) return;
+    try {
+      const { dataUrl, kb } = await compressImageFile(file);
+      proofDataUrl = dataUrl;
+      const wrap = modalRoot.querySelector("#pitch-proof-preview");
+      if (wrap) wrap.innerHTML = `<img class="proof-preview-img" src="${esc(dataUrl)}" alt="₹21 proof"/><div class="trust-microcopy">Compressed to ${kb} KB</div>`;
+    } catch (err) {
+      showToast(err?.message || "Could not compress screenshot.");
+    }
+  });
+  modalRoot.querySelector("#submit-pitch-btn")?.addEventListener("click", async () => {
+    if (!fb || !state.authUser) return showToast("Please sign in first.");
+    const pitchMessage = String(modalRoot.querySelector("#pitch-message-input")?.value || "").trim();
+    const utr = String(modalRoot.querySelector("#pitch-utr-input")?.value || "").replace(/\D/g, "").slice(0, 12);
+    const hasUtr = utr.length === 12;
+    const hasShot = Boolean(proofDataUrl && proofDataUrl.length >= 100);
+    if (pitchMessage.length < 3) return showToast("Write a short pitch message (rate & deliverable).");
+    if (!hasUtr && !hasShot) return showToast("Upload a ₹21 screenshot or enter a valid 12-digit UTR.");
+
+    const proofType = hasUtr && hasShot ? "both" : hasShot ? "screenshot" : "utr";
+    const btn = modalRoot.querySelector("#submit-pitch-btn");
+    if (btn) btn.disabled = true;
+
+    try {
+      const { addDoc, collection, serverTimestamp } = fb.fsMod;
+      const creatorName = String(state.myCreatorProfile?.displayName || state.account?.displayName || state.authUser.displayName || "Creator").slice(0, 80);
+      const creatorHandle = String(state.myCreatorProfile?.handleMasked || generateBrandedHandle(creatorName, state.selectedCity, state.authUser.uid)).slice(0, 60);
+      const creatorCity = String(state.myCreatorProfile?.city || state.selectedCity || "Bettiah").slice(0, 60);
+
+      await addDoc(collection(fb.db, "creatorPitches"), {
+        creatorUserId: state.authUser.uid,
+        creatorName,
+        creatorHandle,
+        creatorCity,
+        shopProfileId: shop.id,
+        shopUserId: shop.userId,
+        shopName: String(shop.shopName || "Shop").slice(0, 80),
+        shopCity: String(shop.city || "Bettiah").slice(0, 60),
+        pitchMessage: pitchMessage.slice(0, 500),
+        amount: pitchFee,
+        utrNumber: hasUtr ? utr : "",
+        ...(hasShot ? { screenshotBase64: proofDataUrl } : {}),
+        proofType,
+        status: "pending",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+
+      if (!isAdminUser()) {
+        await addDoc(collection(fb.db, "notifications"), {
+          title: `New ₹${pitchFee} Creator Pitch`,
+          body: `${creatorName} pitched ${shop.shopName} (${shop.city || ""}): "${pitchMessage.slice(0, 80)}"`,
+          targetCity: shop.city || "Bettiah",
+          targetRole: "admin",
+          fcmTopic: "admin_alerts",
+          eventType: "pitch_submitted",
+          createdBy: state.authUser.uid,
+          createdAt: serverTimestamp()
+        }).catch(() => {});
+      }
+
+      closeModal();
+      showSubmissionSuccessModal("₹21 Offer", false);
+    } catch (err) {
+      if (btn) btn.disabled = false;
+      showToast(err?.message || "Could not submit your offer.");
+    }
+  });
+}
+
+async function openFreeAdminSupportChat() {
+  if (!fb || !state.authUser) return;
+  try {
+    const uid = state.authUser.uid;
+    const chatId = slugId(`support_${uid.slice(0, 32)}`);
+    const { doc, getDoc, setDoc, serverTimestamp } = fb.fsMod;
+    const ref = doc(fb.db, "chats", chatId);
+    if (!(await getDoc(ref)).exists()) {
+      const displayName = String(state.myCreatorProfile?.displayName || state.myShopProfile?.shopName || state.account?.displayName || state.authUser.displayName || "User").slice(0, 80);
+      await setDoc(ref, {
+        creatorUserId: uid,
+        shopUserId: "admin_support",
+        creatorName: displayName,
+        shopName: "CityCollab Admin",
+        initiatorUserId: uid,
+        initiatorRole: state.activeRole === "creator" ? "creator" : "shop",
+        city: state.myCreatorProfile?.city || state.selectedCity || "Bettiah",
+        dealTitle: "Help & Support · Admin Chat",
+        participantUids: [uid, "admin_support"],
+        unlocked: false,
+        unlockStatus: "locked",
+        unlockFee: 0,
+        chatType: "support",
+        lastMessage: "Free support chat started with CityCollab Admin.",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+    }
+    state.activeTab = "chats";
+    openChatThread(chatId);
+  } catch (err) {
+    showToast(err?.message || "Could not open Admin support chat.");
+  }
 }
 
 function openRatingModal(chat) {
@@ -2079,7 +2383,7 @@ function renderFeed() {
             ${c.barterAccepted ? `<span class="pill pill-slate">Barter Accepted</span>` : ""}
           </div>
           <div class="lock-strip">🔒 Real Instagram/YouTube link &amp; WhatsApp stay hidden until chat is unlocked.</div>
-          <button class="btn btn-emerald btn-block" data-hire="${esc(c.id)}" type="button">Hire Creator • ${esc(creatorRateLabel)}</button>
+          <button class="btn btn-emerald btn-block" data-hire="${esc(c.id)}" type="button">Hire Creator</button>
         </article>`;
         }).join("") : items.map((s) => {
           const verified = isProfileVerified(s);
@@ -2107,9 +2411,9 @@ function renderFeed() {
             <div class="pill-row" style="margin-bottom:12px;">
               <span class="pill ${s.barterOffer && !s.budgetAmount ? "pill-amber" : "pill-emerald"}">${esc(s.budgetLabel)}</span>
               ${verified ? VERIFIED_BADGE_HTML("Verified by Admin") : ""}
-              <span class="pill pill-slate">Escrow Protected</span>
+              <span class="pill pill-slate">🔒 Contact Locked</span>
             </div>
-            <button class="btn btn-emerald btn-block" data-apply="${esc(s.id)}" type="button">Apply / Talk to Admin</button>
+            <button class="btn btn-emerald btn-block" data-pitch="${esc(s.id)}" type="button">Send Offer / Approach Shop</button>
           </div>
         </article>`;
         }).join("")}
@@ -2124,13 +2428,17 @@ function renderChats() {
       return renderChats();
     }
     const fee = currentUnlockFee();
-    const statusInfo = dealStatusInfo(chat);
+    const isSupportChat = chat.chatType === "support" || chat.shopUserId === "admin_support" || String(chat.dealTitle || "").startsWith("Help & Support");
+    const statusInfo = isSupportChat ? { label: "Free Support", cls: "pill-emerald" } : dealStatusInfo(chat);
     const crProf = state.creators.find((x) => x.userId === chat.creatorUserId);
     const shProf = state.shops.find((x) => x.userId === chat.shopUserId);
     const isChatShop = state.authUser?.uid === chat.shopUserId;
     const otherVerified = isChatShop ? isProfileVerified(crProf) : isProfileVerified(shProf);
     const otherName = isChatShop ? chat.creatorName : chat.shopName;
     const otherImg = !isChatShop && shProf?.avatarBase64 ? `<img src="${esc(shProf.avatarBase64)}" alt="${esc(otherName)}"/>` : esc(initialsOf(otherName));
+    const upiId = state.settings?.upiId || DEFAULT_SETTINGS.upiId;
+    const payee = state.settings?.adminDisplayName || DEFAULT_SETTINGS.adminDisplayName;
+    const qrSrc = effectiveQrSrc();
     return `
       <div class="chat-shell">
         <div class="dark-header">
@@ -2146,7 +2454,11 @@ function renderChats() {
             <span class="pill ${statusInfo.cls}">${esc(statusInfo.label)}</span>
           </div>
         </div>
-        ${chat.unlocked ? `
+        ${isSupportChat ? `
+          <div class="chat-banner support">
+            <strong>💬 Free Help &amp; Support with Admin</strong>
+            <div style="margin-top:3px;font-size:12px;">Ask about verification, deals, payments, or any issue — completely free.</div>
+          </div>` : chat.unlocked ? `
           <div class="chat-banner unlocked">
             <strong>🔓 Direct Chat Unlocked · Verified Contacts</strong>
             ${otherVerified ? `<div style="margin-top:6px;">${VERIFIED_BADGE_HTML("Verified by Admin")}</div>` : ""}
@@ -2166,31 +2478,57 @@ function renderChats() {
             </div>
           </div>` : `
           <div class="chat-banner locked">
-            <strong>🔒 ${chat.unlockStatus === "pending_verification" ? "Pending Review · Proof Submitted" : "Direct Contact Locked"}</strong>
-            <div style="margin:4px 0 8px;">₹${fee} to unlock direct contact &amp; chat. Pay via UPI &amp; submit screenshot or 12-digit UTR for verification.</div>
-            <button class="btn btn-emerald btn-block" id="open-upi-btn" type="button" style="min-height:46px;">${chat.unlockStatus === "pending_verification" ? "View QR / Update Proof" : `Unlock Direct Contact — ₹${fee}`}</button>
+            <strong>🔒 ${chat.unlockStatus === "pending_verification" ? "Pending Admin Approval · Proof Submitted" : "Locked Chat"}</strong>
+            <div class="hindi-trust-box">
+              क्रिएटर को हायर करने और सीधे बात करने के लिए ₹${fee} प्लेटफ़ॉर्म चार्ज पे करें। अगर क्रिएटर आपसे बात नहीं करता या डील कैंसल होती है, तो आपका ₹${fee} रिफ़ंड मिलेगा।
+            </div>
+            <div class="inline-upi-card">
+              <div style="display:flex;align-items:center;gap:10px;">
+                <img src="${esc(qrSrc)}" alt="UPI QR" style="width:58px;height:58px;border-radius:10px;border:1px solid var(--slate-200);object-fit:cover;flex-shrink:0;"/>
+                <div style="min-width:0;flex:1;">
+                  <div style="font-size:12px;font-weight:700;color:var(--slate-900);">${esc(payee)} · ₹${fee}</div>
+                  <div style="font-size:11px;color:var(--slate-600);word-break:break-all;">UPI: ${esc(upiId)}</div>
+                </div>
+              </div>
+              <button class="btn btn-emerald btn-block" id="open-upi-btn" type="button" style="min-height:46px;margin-top:8px;">${chat.unlockStatus === "pending_verification" ? "View QR / Update Payment Proof" : `Pay ₹${fee} &amp; Upload Proof`}</button>
+            </div>
           </div>`}
         <div class="messages-area">
-          ${state.activeMessages.length === 0 ? `<div class="empty-card"><p style="margin:0;font-size:12.5px;">No messages yet. Say hello to start coordinating via Admin.</p></div>` : state.activeMessages.map((m) => {
+          ${state.activeMessages.length === 0 ? `<div class="empty-card"><p style="margin:0;font-size:12.5px;">${isSupportChat ? "Send your question below. Admin will reply shortly." : "No messages yet. Say hello to start coordinating via Admin."}</p></div>` : state.activeMessages.map((m) => {
             const cls = m.senderRole === "admin" ? "admin" : m.senderId === state.authUser?.uid ? "me" : "other";
             return `<div class="bubble ${cls}"><div class="bubble-sender">${esc(m.senderRole === "admin" ? "CityCollab Admin" : m.senderName)}</div><div>${esc(m.text)}</div></div>`;
           }).join("")}
         </div>
         ${state.contactWarning ? `<div class="warning-strip" id="dismiss-warn">⚠️ ${esc(state.contactWarning)} (Tap to dismiss)</div>` : ""}
         <div class="composer">
-          <input id="chat-draft" placeholder="${chat.unlocked ? "Message directly…" : "Message Admin (no @handle or phone)…"}"/>
+          <input id="chat-draft" placeholder="${isSupportChat || chat.unlocked ? "Type your message…" : "Message Admin (no @handle or phone)…"}"/>
           <button class="send-btn" id="chat-send" type="button" aria-label="Send message">➤</button>
         </div>
       </div>`;
   }
 
+  const isCreator = state.activeRole === "creator";
   return `
-    ${renderHeader("Deal Chats", "Admin-First Escrow threads", true)}
+    ${renderHeader("Chats & Offers", isCreator ? "Admin support & your ₹21 pitches" : "Locked & unlocked deal threads", true)}
     <div class="section">
+      ${isCreator ? `
+        <button class="btn support-help-btn btn-block" id="open-support-chat-btn" type="button" style="margin-bottom:10px;">💬 Help / Chat with Admin (Free)</button>
+        ${state.creatorPitches.length > 0 ? `
+          <div style="font-size:13px;font-weight:700;color:var(--slate-800);margin:6px 0 8px;">My ₹21 Shop Pitches (${state.creatorPitches.length})</div>
+          ${state.creatorPitches.map((p) => `
+            <div class="card pitch-history-card">
+              <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
+                <strong style="font-size:14px;">${esc(p.shopName)} · ${esc(p.shopCity)}</strong>
+                <span class="pill ${p.status === "closed" ? "pill-emerald" : p.status === "in_progress" ? "pill-blue" : p.status === "refunded" ? "pill-slate" : "pill-amber"}">${esc(p.status === "in_progress" ? "In Progress" : p.status)}</span>
+              </div>
+              <div style="font-size:12.5px;color:var(--slate-700);margin-top:6px;">${esc(p.pitchMessage)}</div>
+              <div style="font-size:11px;color:var(--slate-500);margin-top:4px;">₹${esc(p.amount)} · Proof: ${esc(String(p.proofType || "utr").toUpperCase())}${p.utrNumber ? ` · UTR: ${esc(p.utrNumber)}` : ""}</div>
+            </div>`).join("")}` : ""}` : ""}
       ${state.chats.length === 0
-        ? `<div class="empty-card"><div style="font-size:28px;">💬</div><h3>No deal chats yet</h3><p style="margin:0;font-size:12.5px;">Tap Hire / Connect or Apply on a verified card to start.</p></div>`
+        ? `<div class="empty-card"><div style="font-size:28px;">💬</div><h3>No deal chats yet</h3><p style="margin:0;font-size:12.5px;">${isCreator ? "Use Send Offer on a Shop card or tap Help / Chat with Admin above." : "Tap Hire Creator on a verified profile to start a deal chat."}</p></div>`
         : state.chats.map((c) => {
-            const st = dealStatusInfo(c);
+            const isSup = c.chatType === "support" || c.shopUserId === "admin_support" || String(c.dealTitle || "").startsWith("Help & Support");
+            const st = isSup ? { label: "Free Support", cls: "pill-emerald" } : dealStatusInfo(c);
             return `
           <div class="card" data-open-chat="${esc(c.id)}" style="cursor:pointer;">
             <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
@@ -2245,9 +2583,7 @@ function renderProfile() {
   const verified = isProfileVerified(p);
   const profileExists = Boolean(p);
   const showForm = !profileExists || state.editingProfile;
-  const handleOrId = isCreator
-    ? (p?.handleMasked || `@${String(state.authUser?.uid || "creator").slice(0, 8)}`)
-    : `ID: ${String(p?.id || state.authUser?.uid || "").slice(0, 12)}`;
+  const handleOrId = p?.handleMasked || generateBrandedHandle(name || (isCreator ? "creator" : "shop"), p?.city || state.selectedCity, state.authUser?.uid);
   const waUrl = supportWhatsappUrl();
   const creatorRateLabel = p?.rateRange || (p?.startingPrice != null ? `₹${p.startingPrice}+` : "—");
 
@@ -2393,6 +2729,7 @@ function renderProfile() {
           </div>
         </div>`}
 
+      ${isCreator ? `<button class="btn support-help-btn btn-block" id="open-support-chat-btn" type="button">💬 Help / Chat with Admin (Free)</button>` : ""}
       ${renderPushBanner("profile")}
       ${waUrl ? `<a class="btn btn-outline btn-block" href="${esc(waUrl)}" target="_blank" rel="noopener noreferrer">💬 Support on WhatsApp</a>` : ""}
       ${state.installAvailable ? `<button class="btn btn-outline btn-block" id="install-app-btn" type="button">⬇ Install CityCollab App</button>` : ""}
@@ -2408,10 +2745,11 @@ function renderAdmin() {
   const approvedCr = state.creators.filter((c) => isProfileVerified(c)).length;
   const approvedSh = state.shops.filter((s) => isProfileVerified(s)).length;
   const tabs = [
-    `Creators (Total: ${state.creators.length} | Approved: ${approvedCr})`,
-    `Shops (Total: ${state.shops.length} | Approved: ${approvedSh})`,
-    "Manage Cities & Tags",
-    `Unlocks & Refunds (${counts.pU + counts.pR})`,
+    `Creators (${state.creators.length})`,
+    `Shops (${state.shops.length})`,
+    `₹${fee} Shop Unlocks (${counts.pU + counts.pR})`,
+    `₹21 Creator Pitches (${counts.pP})`,
+    "Cities & Tags",
     "Chats & Push",
     "App Settings"
   ];
@@ -2460,7 +2798,7 @@ function renderAdmin() {
             ${renderAvatarWithTick(s.avatarBase64 ? `<img src="${esc(s.avatarBase64)}" alt="${esc(s.shopName)}"/>` : esc(initialsOf(s.shopName)), false, "avatar-sm")}
             <div style="flex:1;min-width:0;">
               <div><strong>${esc(s.shopName)}</strong></div>
-              <div style="font-size:11px;color:var(--slate-500);">ID: ${esc(String(s.id).slice(0, 14))}</div>
+              <div style="font-size:11px;color:var(--slate-500);">${esc(s.handleMasked || `ID: ${String(s.id).slice(0, 14)}`)}</div>
               <div style="font-size:11.5px;color:var(--slate-500);">${esc(s.campaignTitle)} · ${esc(s.city)} · ${esc(s.category)}</div>
               <div style="font-size:11.5px;color:var(--emerald-deep);margin-top:2px;">Budget: ${esc(s.budgetLabel || "—")}</div>
               ${s.address ? `<div style="font-size:11.5px;color:var(--slate-500);">📍 ${esc(s.address)}</div>` : ""}
@@ -2475,6 +2813,68 @@ function renderAdmin() {
         </div>`;
       }).join("")}`;
   } else if (state.adminTab === 2) {
+    body = `
+      ${state.refundRequests.length > 0 ? `
+        <h3 style="margin:4px 0 6px;font-size:15px;color:var(--rose);">Refund Alerts (${state.refundRequests.length})</h3>
+        ${state.refundRequests.map((rf) => `
+          <div class="card" style="border-color:var(--rose-border);">
+            <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
+              <strong>${esc(rf.requesterName)} ↔ ${esc(rf.targetName)}</strong>
+              <span class="pill ${rf.status === "refunded" ? "pill-slate" : rf.status === "rejected" ? "pill-amber" : "pill-rose"}">${esc(rf.status)}</span>
+            </div>
+            <div style="font-size:12px;color:var(--slate-600);margin-top:4px;">₹${esc(rf.amount)} · ${esc(rf.city)}</div>
+            <div style="font-size:12.5px;color:var(--slate-800);margin-top:6px;">Reason: ${esc(rf.reason)}</div>
+            <div class="row-2" style="margin-top:10px;">
+              <button class="btn btn-emerald btn-sm" data-adm-ref="${esc(rf.id)}" data-chat="${esc(rf.chatId)}" data-status="refunded" type="button">Mark Refunded</button>
+              <button class="btn btn-outline btn-sm" data-adm-ref="${esc(rf.id)}" data-chat="${esc(rf.chatId)}" data-status="rejected" type="button">Dismiss</button>
+            </div>
+          </div>`).join("")}` : ""}
+      <h3 style="margin:8px 0 6px;font-size:15px;">₹${fee} Shop Unlock Payment Proofs (${state.unlockRequests.length})</h3>
+      ${state.unlockRequests.length === 0
+        ? `<div class="empty-card"><h3>No ₹${fee} unlock requests yet</h3></div>`
+        : state.unlockRequests.map((r) => `
+            <div class="card">
+              <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
+                <strong>${esc(r.requesterName)} → ${esc(r.targetName)}</strong>
+                <span class="pill ${r.status === "approved" ? "pill-emerald" : r.status === "rejected" ? "pill-rose" : "pill-amber"}">${esc(r.status === "approved" ? "Unlocked" : r.status === "pending" ? "Pending Review" : r.status)}</span>
+              </div>
+              <div style="font-size:12px;color:var(--slate-600);margin-top:4px;">₹${esc(r.amount)} · ${esc(r.city)} · Proof: ${esc(String(r.proofType || "utr").toUpperCase())}${r.utrNumber ? ` · UTR: ${esc(r.utrNumber)}` : ""}</div>
+              ${r.screenshotBase64 ? `<img class="proof-preview-img" src="${esc(r.screenshotBase64)}" alt="Payment proof"/>` : ""}
+              <button class="btn btn-emerald btn-block" style="margin-top:10px;" data-adm-unlock="${esc(r.chatId)}" data-req="${esc(r.id)}" data-requid="${esc(r.requesterId)}" data-city="${esc(r.city)}" data-val="1" type="button">Approve &amp; Unlock Direct Chat</button>
+              <button class="btn btn-danger-outline btn-block" style="margin-top:6px;" data-adm-unlock="${esc(r.chatId)}" data-req="${esc(r.id)}" data-requid="${esc(r.requesterId)}" data-city="${esc(r.city)}" data-val="0" type="button">Reject / Keep Locked</button>
+            </div>`).join("")}`;
+  } else if (state.adminTab === 3) {
+    body = `
+      <div class="admin-summary-strip">
+        <span class="pill pill-slate">Total Pitches: ${state.creatorPitches.length}</span>
+        <span class="pill pill-amber">Pending: ${counts.pP}</span>
+      </div>
+      ${state.creatorPitches.length === 0
+        ? `<div class="empty-card"><h3>No ₹21 creator pitches yet</h3><p style="margin:0;font-size:12.5px;">Creator pitches to local shops will appear here with payment proof so you can call the shop and close the deal.</p></div>`
+        : state.creatorPitches.map((p) => {
+            const crPriv = state.adminPrivateContacts[p.creatorUserId];
+            const shPriv = state.adminPrivateContacts[p.shopUserId];
+            return `
+            <div class="card pitch-history-card">
+              <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">
+                <div>
+                  <strong>${esc(p.creatorName)} → ${esc(p.shopName)}</strong>
+                  <div style="font-size:11px;color:var(--slate-500);">${esc(p.creatorHandle || "")} · ${esc(p.shopCity || "")}</div>
+                </div>
+                <span class="pill ${p.status === "closed" ? "pill-emerald" : p.status === "in_progress" ? "pill-blue" : p.status === "refunded" ? "pill-slate" : "pill-amber"}">${esc(p.status === "in_progress" ? "In Progress" : p.status)}</span>
+              </div>
+              <div style="font-size:12.5px;color:var(--slate-800);margin-top:8px;background:var(--slate-50);padding:8px 10px;border-radius:10px;">"${esc(p.pitchMessage)}"</div>
+              <div style="font-size:11.5px;color:var(--slate-600);margin-top:6px;">₹${esc(p.amount)} · Proof: ${esc(String(p.proofType || "utr").toUpperCase())}${p.utrNumber ? ` · UTR: ${esc(p.utrNumber)}` : ""}</div>
+              ${crPriv?.phone || shPriv?.phone ? `<div style="font-size:11.5px;color:var(--slate-700);margin-top:6px;background:var(--slate-100);padding:8px 10px;border-radius:10px;">${crPriv?.phone ? `Creator: ${esc(crPriv.phone)}` : ""}${crPriv?.phone && shPriv?.phone ? " · " : ""}${shPriv?.phone ? `Shop: ${esc(shPriv.phone)}` : ""}</div>` : ""}
+              ${p.screenshotBase64 ? `<img class="proof-preview-img" src="${esc(p.screenshotBase64)}" alt="₹21 pitch proof"/>` : ""}
+              <div class="row-2" style="margin-top:10px;">
+                <button class="btn btn-outline btn-sm" data-adm-pitch="${esc(p.id)}" data-status="in_progress" type="button">Mark In Progress</button>
+                <button class="btn btn-emerald btn-sm" data-adm-pitch="${esc(p.id)}" data-status="closed" type="button">Deal Closed</button>
+              </div>
+              <button class="btn btn-danger-outline btn-sm btn-block" style="margin-top:6px;" data-adm-pitch="${esc(p.id)}" data-status="refunded" type="button">Mark Refunded / Credit</button>
+            </div>`;
+          }).join("")}`;
+  } else if (state.adminTab === 4) {
     body = `
       <div class="card">
         <strong>Manage Cities (${state.cities.length})</strong>
@@ -2505,38 +2905,7 @@ function renderAdmin() {
           <span><strong>${esc(c.name)}</strong></span>
           <button class="btn btn-danger-outline btn-sm" data-del-cat="${esc(c.id)}" data-name="${esc(c.name)}" type="button" style="width:auto;">Delete</button>
         </div>`).join("")}`;
-  } else if (state.adminTab === 3) {
-    body = `
-      ${state.refundRequests.length > 0 ? `
-        <h3 style="margin:4px 0 6px;font-size:15px;color:var(--rose);">Refund Alerts (${state.refundRequests.length})</h3>
-        ${state.refundRequests.map((rf) => `
-          <div class="card" style="border-color:var(--rose-border);">
-            <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
-              <strong>${esc(rf.requesterName)} ↔ ${esc(rf.targetName)}</strong>
-              <span class="pill ${rf.status === "refunded" ? "pill-slate" : rf.status === "rejected" ? "pill-amber" : "pill-rose"}">${esc(rf.status)}</span>
-            </div>
-            <div style="font-size:12px;color:var(--slate-600);margin-top:4px;">₹${esc(rf.amount)} · ${esc(rf.city)}</div>
-            <div style="font-size:12.5px;color:var(--slate-800);margin-top:6px;">Reason: ${esc(rf.reason)}</div>
-            <div class="row-2" style="margin-top:10px;">
-              <button class="btn btn-emerald btn-sm" data-adm-ref="${esc(rf.id)}" data-chat="${esc(rf.chatId)}" data-status="refunded" type="button">Mark Refunded</button>
-              <button class="btn btn-outline btn-sm" data-adm-ref="${esc(rf.id)}" data-chat="${esc(rf.chatId)}" data-status="rejected" type="button">Dismiss</button>
-            </div>
-          </div>`).join("")}` : ""}
-      <h3 style="margin:8px 0 6px;font-size:15px;">Unlock Payment Proofs (${state.unlockRequests.length})</h3>
-      ${state.unlockRequests.length === 0
-        ? `<div class="empty-card"><h3>No ₹${fee} unlock requests yet</h3></div>`
-        : state.unlockRequests.map((r) => `
-            <div class="card">
-              <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
-                <strong>${esc(r.requesterName)} → ${esc(r.targetName)}</strong>
-                <span class="pill ${r.status === "approved" ? "pill-emerald" : r.status === "rejected" ? "pill-rose" : "pill-amber"}">${esc(r.status === "approved" ? "Unlocked" : r.status === "pending" ? "Pending Review" : r.status)}</span>
-              </div>
-              <div style="font-size:12px;color:var(--slate-600);margin-top:4px;">₹${esc(r.amount)} · ${esc(r.city)} · Proof: ${esc(String(r.proofType || "utr").toUpperCase())}${r.utrNumber ? ` · UTR: ${esc(r.utrNumber)}` : ""}</div>
-              ${r.screenshotBase64 ? `<img class="proof-preview-img" src="${esc(r.screenshotBase64)}" alt="Payment proof"/>` : ""}
-              <button class="btn btn-emerald btn-block" style="margin-top:10px;" data-adm-unlock="${esc(r.chatId)}" data-req="${esc(r.id)}" data-requid="${esc(r.requesterId)}" data-city="${esc(r.city)}" data-val="1" type="button">Approve &amp; Unlock Direct Chat</button>
-              <button class="btn btn-danger-outline btn-block" style="margin-top:6px;" data-adm-unlock="${esc(r.chatId)}" data-req="${esc(r.id)}" data-requid="${esc(r.requesterId)}" data-city="${esc(r.city)}" data-val="0" type="button">Reject / Keep Locked</button>
-            </div>`).join("")}`;
-  } else if (state.adminTab === 4) {
+  } else if (state.adminTab === 5) {
     body = `
       ${renderPushBanner("admin")}
       <div class="card">
@@ -2593,7 +2962,7 @@ function renderAdmin() {
   return `
     ${renderHeader("Admin Panel", "role === \"admin\" verified", true)}
     <div class="admin-tabs">${tabs.map((t, i) => `<button class="admin-tab ${state.adminTab === i ? "active" : ""}" data-adm-tab="${i}" type="button">${esc(t)}</button>`).join("")}</div>
-    <div class="section">${state.adminTab !== 4 ? renderPushBanner("admin") : ""}${body}</div>`;
+    <div class="section">${state.adminTab !== 5 ? renderPushBanner("admin") : ""}${body}</div>`;
 }
 
 function renderBottomNav() {
@@ -2635,8 +3004,8 @@ function render() {
       return;
     }
 
-    if (state.authChecking) {
-      appEl.innerHTML = renderLoadingScreen();
+    if (state.authChecking || state.signingInUser) {
+      appEl.innerHTML = renderLoadingScreen(state.signingInUser ? "Signing you in…" : "Verifying your live session…");
       window.__ccAppMounted = true;
       return;
     }
@@ -2808,39 +3177,15 @@ function bindMain() {
     });
   });
 
-  document.querySelectorAll("[data-apply]").forEach((b) => {
-    b.addEventListener("click", async () => {
-      try {
-        const shop = state.shops.find((s) => s.id === b.getAttribute("data-apply"));
-        if (!shop || !fb || !state.authUser) return;
-        const chatId = slugId(`deal_${shop.userId.slice(0, 18)}_${state.authUser.uid.slice(0, 18)}`);
-        const { doc, getDoc, setDoc, serverTimestamp } = fb.fsMod;
-        const ref = doc(fb.db, "chats", chatId);
-        if (!(await getDoc(ref)).exists()) {
-          await setDoc(ref, {
-            creatorUserId: state.authUser.uid,
-            shopUserId: shop.userId,
-            creatorName: String(state.myCreatorProfile?.displayName || state.account?.displayName || state.authUser.displayName || "Creator").slice(0, 80),
-            shopName: String(shop.shopName || "Shop").slice(0, 80),
-            shopProfileId: shop.id,
-            initiatorUserId: state.authUser.uid,
-            initiatorRole: "creator",
-            city: shop.city || "Bettiah",
-            dealTitle: `Apply: ${shop.campaignTitle}`.slice(0, 140),
-            participantUids: [shop.userId, state.authUser.uid],
-            unlocked: false,
-            unlockStatus: "locked",
-            unlockFee: Number(state.settings?.unlockFee || DEFAULT_SETTINGS.unlockFee),
-            lastMessage: "Applied via Admin-First Escrow chat.",
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp()
-          });
-        }
-        openChatThread(chatId);
-      } catch (err) {
-        showToast(err?.message || "Could not start application chat.");
-      }
+  document.querySelectorAll("[data-pitch]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const shop = state.shops.find((s) => s.id === b.getAttribute("data-pitch"));
+      if (shop) openCreatorPitchModal(shop);
     });
+  });
+
+  document.getElementById("open-support-chat-btn")?.addEventListener("click", () => {
+    openFreeAdminSupportChat();
   });
 
   document.querySelectorAll("[data-open-chat]").forEach((el) => {
@@ -2894,7 +3239,7 @@ function bindMain() {
       const text = String(input?.value || "").trim();
       const chat = state.chats.find((c) => c.id === state.openChatId);
       if (!text || !chat || !fb || !state.authUser) return;
-      if (!chat.unlocked && !isAdminUser()) {
+      if (!chat.unlocked && chat.chatType !== "support" && !isAdminUser()) {
         const warn = inspectContactLeak(text);
         if (warn) {
           state.contactWarning = warn;
@@ -2987,9 +3332,11 @@ function bindMain() {
       const col = isCr ? "creator_profiles" : "shop_profiles";
       const docId = slugId((isCr ? "cr_" : "sh_") + uid);
       const ref = doc(fb.db, col, docId);
-      const exists = (await getDoc(ref)).exists();
-
+      const existingSnap = await getDoc(ref);
+      const exists = existingSnap.exists();
+      const existingData = exists ? existingSnap.data() : null;
       const isNewProfile = !exists;
+      const brandedHandle = existingData?.handleMasked || generateBrandedHandle(name, city, uid);
       const parsedFollowers = isCr ? parseFollowerInput(document.getElementById("prof-followers")?.value) : null;
       const pendingFields = isNewProfile
         ? {
@@ -3004,7 +3351,7 @@ function bindMain() {
       const payload = isCr
         ? {
             displayName: name.slice(0, 80),
-            handleMasked: maskHandle(url || name),
+            handleMasked: brandedHandle,
             city: city.slice(0, 60),
             category: cat.slice(0, 60),
             bio: title.slice(0, 300),
@@ -3022,6 +3369,7 @@ function bindMain() {
           }
         : {
             shopName: name.slice(0, 80),
+            handleMasked: brandedHandle,
             city: city.slice(0, 60),
             category: cat.slice(0, 60),
             address: address.slice(0, 200),
@@ -3394,6 +3742,23 @@ function bindMain() {
         showToast(unlock ? "Approved & unlocked direct chat!" : "Kept locked.");
       } catch (err) {
         showToast(err?.message || "Could not update unlock request.");
+      }
+    });
+  });
+
+  document.querySelectorAll("[data-adm-pitch]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      try {
+        const pitchId = b.getAttribute("data-adm-pitch");
+        const status = b.getAttribute("data-status");
+        if (!pitchId || !status) return;
+        await fb.fsMod.updateDoc(fb.fsMod.doc(fb.db, "creatorPitches", pitchId), {
+          status,
+          updatedAt: fb.fsMod.serverTimestamp()
+        });
+        showToast(`Pitch marked as ${status.replace("_", " ")}!`);
+      } catch (err) {
+        showToast(err?.message || "Could not update pitch status.");
       }
     });
   });

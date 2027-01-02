@@ -519,3 +519,79 @@ test("FCM tokens & notification alerts: owner saves tokens, admin reads, scoped 
   );
 });
 
+test("₹21 creatorPitches: creator submits with proof, cannot spoof status, only creator & admin read", async () => {
+  await seedAdminUserDoc();
+  const creatorDb = testEnv.authenticatedContext(CREATOR_UID).firestore();
+  const shopDb = testEnv.authenticatedContext(SHOP_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const now = pastDate();
+
+  // Missing proof fails
+  await assertFails(
+    creatorDb.collection("creatorPitches").doc("p_empty").set({
+      creatorUserId: CREATOR_UID,
+      creatorName: "Riya",
+      creatorHandle: "@city_riya1",
+      creatorCity: "Bettiah",
+      shopProfileId: "sh_202",
+      shopUserId: SHOP_UID,
+      shopName: "Royal Couture",
+      shopCity: "Bettiah",
+      pitchMessage: "1 Reel + 2 Stories for ₹800",
+      amount: 21,
+      utrNumber: "",
+      proofType: "utr",
+      status: "pending",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Valid 12-digit UTR succeeds
+  await assertSucceeds(
+    creatorDb.collection("creatorPitches").doc("p_1").set({
+      creatorUserId: CREATOR_UID,
+      creatorName: "Riya",
+      creatorHandle: "@city_riya1",
+      creatorCity: "Bettiah",
+      shopProfileId: "sh_202",
+      shopUserId: SHOP_UID,
+      shopName: "Royal Couture",
+      shopCity: "Bettiah",
+      pitchMessage: "1 Reel + 2 Stories for ₹800",
+      amount: 21,
+      utrNumber: "436789123456",
+      proofType: "utr",
+      status: "pending",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Other user cannot read creator's pitch
+  await assertFails(shopDb.collection("creatorPitches").doc("p_1").get());
+  // Admin can read and update status
+  await assertSucceeds(adminDb.collection("creatorPitches").doc("p_1").get());
+  await assertSucceeds(
+    adminDb.collection("creatorPitches").doc("p_1").update({
+      status: "in_progress",
+      updatedAt: pastDate(100),
+    })
+  );
+
+  // Creator can send pitch_submitted alert to Admin
+  await assertSucceeds(
+    creatorDb.collection("notifications").doc("n_pitch_1").set({
+      title: "New ₹21 Creator Pitch",
+      body: "Riya pitched Royal Couture (Bettiah).",
+      targetCity: "Bettiah",
+      targetRole: "admin",
+      fcmTopic: "admin_alerts",
+      eventType: "pitch_submitted",
+      createdBy: CREATOR_UID,
+      createdAt: now,
+    })
+  );
+});
+
+

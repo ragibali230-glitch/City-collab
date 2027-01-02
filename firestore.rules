@@ -46,6 +46,8 @@ service cloud.firestore {
              data.selectedCity is string && data.selectedCity.size() >= 1 && data.selectedCity.size() <= 60 &&
              data.fcmTokenReady is bool &&
              (!('approved' in data) || data.approved is bool) &&
+             (!('uid' in data) || (data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128)) &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
              (!('notificationsEnabled' in data) || data.notificationsEnabled is bool) &&
              (!('fcmTokens' in data) || (data.fcmTokens is list && data.fcmTokens.size() <= 20)) &&
              isPastOrNow(data.createdAt) &&
@@ -103,6 +105,7 @@ service cloud.firestore {
              (!('verificationStatus' in data) || data.verificationStatus in ['pending', 'verified', 'unverified']) &&
              (!('isVerified' in data) || data.isVerified is bool) &&
              (!('address' in data) || (data.address is string && data.address.size() <= 200)) &&
+             (!('handleMasked' in data) || (data.handleMasked is string && data.handleMasked.size() <= 60)) &&
              (!('avatarBase64' in data) || (data.avatarBase64 is string && data.avatarBase64.size() <= 200000)) &&
              (!('coverKey' in data) || (data.coverKey is string && data.coverKey.size() <= 40)) &&
              isPastOrNow(data.createdAt) &&
@@ -143,6 +146,7 @@ service cloud.firestore {
              (!('rated' in data) || data.rated is bool) &&
              (!('ratingScore' in data) || (data.ratingScore is int && data.ratingScore >= 1 && data.ratingScore <= 5)) &&
              (!('ratingReview' in data) || (data.ratingReview is string && data.ratingReview.size() <= 300)) &&
+             (!('chatType' in data) || data.chatType in ['deal', 'support']) &&
              (!('lastMessage' in data) || (data.lastMessage is string && data.lastMessage.size() <= 300)) &&
              isPastOrNow(data.createdAt) &&
              isPastOrNow(data.updatedAt);
@@ -187,8 +191,30 @@ service cloud.firestore {
              data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
              (!('recipientUid' in data) || (data.recipientUid is string && data.recipientUid.size() <= 128)) &&
              (!('chatId' in data) || (data.chatId is string && data.chatId.size() <= 128)) &&
-             (!('eventType' in data) || data.eventType in ['broadcast', 'profile_submitted', 'unlock_requested', 'profile_approved', 'unlock_approved', 'chat_message']) &&
+             (!('eventType' in data) || data.eventType in ['broadcast', 'profile_submitted', 'unlock_requested', 'pitch_submitted', 'profile_approved', 'unlock_approved', 'chat_message']) &&
              isPastOrNow(data.createdAt);
+    }
+
+    function isValidCreatorPitch(data) {
+      let hasUtr = data.utrNumber is string && data.utrNumber.size() == 12 && data.utrNumber.matches('^[0-9]{12}$');
+      let hasScreenshot = ('screenshotBase64' in data) && data.screenshotBase64 is string && data.screenshotBase64.size() >= 100 && data.screenshotBase64.size() <= 220000;
+      return data.creatorUserId is string && data.creatorUserId.size() >= 1 && data.creatorUserId.size() <= 128 &&
+             data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 80 &&
+             (!('creatorHandle' in data) || (data.creatorHandle is string && data.creatorHandle.size() <= 60)) &&
+             (!('creatorCity' in data) || (data.creatorCity is string && data.creatorCity.size() <= 60)) &&
+             data.shopProfileId is string && data.shopProfileId.size() >= 1 && data.shopProfileId.size() <= 128 &&
+             data.shopUserId is string && data.shopUserId.size() >= 1 && data.shopUserId.size() <= 128 &&
+             data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 80 &&
+             data.shopCity is string && data.shopCity.size() >= 1 && data.shopCity.size() <= 60 &&
+             data.pitchMessage is string && data.pitchMessage.size() >= 3 && data.pitchMessage.size() <= 500 &&
+             data.amount is int && data.amount >= 1 && data.amount <= 10000 &&
+             data.utrNumber is string && data.utrNumber.size() <= 40 &&
+             (!('screenshotBase64' in data) || (data.screenshotBase64 is string && data.screenshotBase64.size() <= 220000)) &&
+             data.proofType in ['utr', 'screenshot', 'both'] &&
+             (hasUtr || hasScreenshot) &&
+             data.status in ['pending', 'in_progress', 'closed', 'refunded'] &&
+             isPastOrNow(data.createdAt) &&
+             isPastOrNow(data.updatedAt);
     }
 
     function isValidAppSettings(data) {
@@ -220,7 +246,7 @@ service cloud.firestore {
                        incoming().role in ['creator', 'shop'] &&
                        (!('approved' in incoming()) || incoming().approved == false) &&
                        incoming().keys().hasAll(['userId', 'displayName', 'role', 'selectedCity', 'fcmTokenReady', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'role', 'selectedCity', 'fcmTokenReady', 'approved', 'fcmTokens', 'notificationsEnabled', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'uid', 'email', 'displayName', 'role', 'selectedCity', 'fcmTokenReady', 'approved', 'fcmTokens', 'notificationsEnabled', 'createdAt', 'updatedAt']) &&
                        isValidUserAccount(incoming());
       allow update: if isValidId(userId) && isSignedIn() && isValidUserAccount(incoming()) && (
                        (isAdmin() &&
@@ -231,7 +257,7 @@ service cloud.firestore {
                         incoming().createdAt == existing().createdAt &&
                         incoming().role in ['creator', 'shop'] &&
                         existing().role != 'admin' &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'selectedCity', 'fcmTokenReady', 'fcmTokens', 'notificationsEnabled', 'updatedAt']))
+                        incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'email', 'displayName', 'role', 'selectedCity', 'fcmTokenReady', 'fcmTokens', 'notificationsEnabled', 'updatedAt']))
                     );
       allow delete: if isValidId(userId) && isAdmin();
     }
@@ -309,7 +335,7 @@ service cloud.firestore {
                        (!('verificationStatus' in incoming()) || incoming().verificationStatus == 'pending') &&
                        (!('isVerified' in incoming()) || incoming().isVerified == false) &&
                        incoming().keys().hasAll(['userId', 'shopName', 'city', 'category', 'campaignTitle', 'campaignOffer', 'budgetLabel', 'budgetAmount', 'barterOffer', 'approved', 'approvalStatus', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'shopName', 'city', 'category', 'address', 'campaignTitle', 'campaignOffer', 'budgetLabel', 'budgetAmount', 'barterOffer', 'approved', 'approvalStatus', 'status', 'verificationStatus', 'isVerified', 'avatarBase64', 'coverKey', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'shopName', 'handleMasked', 'city', 'category', 'address', 'campaignTitle', 'campaignOffer', 'budgetLabel', 'budgetAmount', 'barterOffer', 'approved', 'approvalStatus', 'status', 'verificationStatus', 'isVerified', 'avatarBase64', 'coverKey', 'createdAt', 'updatedAt']) &&
                        isValidShopProfile(incoming());
       allow update: if isValidId(profileId) && isSignedIn() && isValidShopProfile(incoming()) && (
                        (isAdmin() &&
@@ -323,7 +349,7 @@ service cloud.firestore {
                         incoming().get('status', 'pending') == existing().get('status', 'pending') &&
                         incoming().get('verificationStatus', 'pending') == existing().get('verificationStatus', 'pending') &&
                         incoming().get('isVerified', false) == existing().get('isVerified', false) &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'city', 'category', 'address', 'campaignTitle', 'campaignOffer', 'budgetLabel', 'budgetAmount', 'barterOffer', 'avatarBase64', 'coverKey', 'updatedAt']))
+                        incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'handleMasked', 'city', 'category', 'address', 'campaignTitle', 'campaignOffer', 'budgetLabel', 'budgetAmount', 'barterOffer', 'avatarBase64', 'coverKey', 'updatedAt']))
                     );
       allow delete: if isValidId(profileId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
     }
@@ -357,7 +383,7 @@ service cloud.firestore {
                        incoming().unlocked == false &&
                        incoming().unlockStatus == 'locked' &&
                        incoming().keys().hasAll(['creatorUserId', 'shopUserId', 'creatorName', 'shopName', 'initiatorUserId', 'initiatorRole', 'city', 'dealTitle', 'participantUids', 'unlocked', 'unlockStatus', 'unlockFee', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['creatorUserId', 'shopUserId', 'creatorName', 'shopName', 'creatorProfileId', 'shopProfileId', 'initiatorUserId', 'initiatorRole', 'city', 'dealTitle', 'participantUids', 'unlocked', 'unlockStatus', 'unlockFee', 'utrNumber', 'proofScreenshotBase64', 'unlockedCreatorContact', 'unlockedShopContact', 'dealStatus', 'refundRequested', 'refundReason', 'rated', 'ratingScore', 'ratingReview', 'lastMessage', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['creatorUserId', 'shopUserId', 'creatorName', 'shopName', 'creatorProfileId', 'shopProfileId', 'initiatorUserId', 'initiatorRole', 'city', 'dealTitle', 'participantUids', 'unlocked', 'unlockStatus', 'unlockFee', 'chatType', 'utrNumber', 'proofScreenshotBase64', 'unlockedCreatorContact', 'unlockedShopContact', 'dealStatus', 'refundRequested', 'refundReason', 'rated', 'ratingScore', 'ratingReview', 'lastMessage', 'createdAt', 'updatedAt']) &&
                        isValidDealChat(incoming());
       allow update: if isValidId(chatId) && isSignedIn() && isValidDealChat(incoming()) && (
                        (isAdmin() &&
@@ -428,7 +454,7 @@ service cloud.firestore {
                        isValidNotification(incoming()) && (
                          isAdmin() ||
                          (incoming().targetRole == 'admin' &&
-                          incoming().get('eventType', 'profile_submitted') in ['profile_submitted', 'unlock_requested'] &&
+                          incoming().get('eventType', 'profile_submitted') in ['profile_submitted', 'unlock_requested', 'pitch_submitted'] &&
                           !('recipientUid' in incoming())) ||
                          (incoming().get('eventType', '') == 'chat_message' &&
                           'chatId' in incoming() &&
@@ -441,6 +467,25 @@ service cloud.firestore {
                        );
       allow update: if false;
       allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    match /creatorPitches/{pitchId} {
+      allow get: if isValidId(pitchId) && isSignedIn() &&
+                    (isAdmin() || existing().creatorUserId == request.auth.uid);
+      allow list: if isSignedIn() &&
+                     (isAdmin() || resource.data.creatorUserId == request.auth.uid);
+      allow create: if isValidId(pitchId) && isSignedIn() &&
+                       incoming().creatorUserId == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       incoming().keys().hasAll(['creatorUserId', 'creatorName', 'shopProfileId', 'shopUserId', 'shopName', 'shopCity', 'pitchMessage', 'amount', 'utrNumber', 'proofType', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['creatorUserId', 'creatorName', 'creatorHandle', 'creatorCity', 'shopProfileId', 'shopUserId', 'shopName', 'shopCity', 'pitchMessage', 'amount', 'utrNumber', 'screenshotBase64', 'proofType', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidCreatorPitch(incoming());
+      allow update: if isValidId(pitchId) && isAdmin() &&
+                       isValidCreatorPitch(incoming()) &&
+                       incoming().creatorUserId == existing().creatorUserId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(pitchId) && isAdmin();
     }
 
     match /settings/{settingId} {
