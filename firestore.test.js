@@ -421,3 +421,101 @@ test("settings/app, cities, categories & notifications: admin writes, signed-in 
   );
   await assertSucceeds(userDb.collection("cities").get());
 });
+
+test("FCM tokens & notification alerts: owner saves tokens, admin reads, scoped alerts succeed, broadcast blocked", async () => {
+  await seedAdminUserDoc();
+  const creatorDb = testEnv.authenticatedContext(CREATOR_UID).firestore();
+  const shopDb = testEnv.authenticatedContext(SHOP_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const now = pastDate();
+
+  await assertSucceeds(
+    creatorDb.collection("users").doc(CREATOR_UID).set({
+      userId: CREATOR_UID,
+      displayName: "Riya",
+      role: "creator",
+      selectedCity: "Bettiah",
+      fcmTokenReady: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Owner can save fcmTokens and notificationsEnabled
+  await assertSucceeds(
+    creatorDb.collection("users").doc(CREATOR_UID).update({
+      fcmTokens: ["tok_device_abc123"],
+      notificationsEnabled: true,
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Admin can read user tokens
+  await assertSucceeds(adminDb.collection("users").doc(CREATOR_UID).get());
+  // Other user cannot read creator's tokens
+  await assertFails(shopDb.collection("users").doc(CREATOR_UID).get());
+
+  // Non-admin CAN send profile_submitted alert targeted to admin
+  await assertSucceeds(
+    creatorDb.collection("notifications").doc("n_prof_1").set({
+      title: "New Creator Signup Pending",
+      body: "Riya submitted a new Creator profile.",
+      targetCity: "Bettiah",
+      targetRole: "admin",
+      fcmTopic: "admin_alerts",
+      eventType: "profile_submitted",
+      createdBy: CREATOR_UID,
+      createdAt: now,
+    })
+  );
+
+  // Non-admin CANNOT broadcast to all users
+  await assertFails(
+    creatorDb.collection("notifications").doc("n_spam").set({
+      title: "Spam",
+      body: "Fake broadcast",
+      targetCity: "All Cities",
+      targetRole: "all",
+      fcmTopic: "city_all",
+      eventType: "broadcast",
+      createdBy: CREATOR_UID,
+      createdAt: now,
+    })
+  );
+
+  // Create unlocked chat and verify participant can send chat_message notification to peer
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("chats").doc("chat_u1").set({
+      creatorUserId: CREATOR_UID,
+      shopUserId: SHOP_UID,
+      creatorName: "Riya",
+      shopName: "Royal Couture",
+      initiatorUserId: SHOP_UID,
+      initiatorRole: "shop",
+      city: "Bettiah",
+      dealTitle: "Festive Shoot",
+      participantUids: [SHOP_UID, CREATOR_UID],
+      unlocked: true,
+      unlockStatus: "unlocked",
+      unlockFee: 49,
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  await assertSucceeds(
+    shopDb.collection("notifications").doc("n_chat_1").set({
+      title: "New Message · Royal Couture",
+      body: "When are you available for the shoot?",
+      targetCity: "Bettiah",
+      targetRole: "creator",
+      fcmTopic: "chat_messages",
+      recipientUid: CREATOR_UID,
+      chatId: "chat_u1",
+      eventType: "chat_message",
+      createdBy: SHOP_UID,
+      createdAt: now,
+    })
+  );
+});
+

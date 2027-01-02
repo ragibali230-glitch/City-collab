@@ -25,6 +25,8 @@ const FIREBASE_CONFIG = {
 // Matches the provisioned Firestore named database for CityCollab.
 const FIRESTORE_DATABASE_ID = "ai-studio-android-citycoll-8c8b16b5-b0fe-4ee0-9233-5aa22179343d";
 
+const FCM_VAPID_KEY = "BK5nOz3rWn0OozOJ_Prblcihl-aSIZjaUp0065UnxKqQnqnviTqoktznY2QOganQ6_DOVym8t4jQOnn84ROsLEg";
+
 const DEFAULT_QR_PATH = "./assets/default-qr.png";
 
 const DEFAULT_SETTINGS = {
@@ -177,13 +179,24 @@ const state = {
   notifications: [],
   settings: { ...DEFAULT_SETTINGS },
   contactWarning: "",
-  lastSeenNotifMs: 0
+  lastSeenNotifMs: 0,
+  pushSupported: false,
+  pushPermission: typeof Notification !== "undefined" ? Notification.permission : "unsupported",
+  pushEnabled: false,
+  pushBusy: false,
+  pushBannerDismissed: false,
+  fcmToken: "",
+  adminPushUsersCount: 0,
+  adminPushTokensCount: 0
 };
 
 let fb = null;
 let unsubs = [];
 let roleUnsubs = [];
 let msgUnsub = null;
+let fcmMessageUnsub = null;
+let fcmInstance = null;
+let fcmSwReg = null;
 let lastPrivilegeMode = null;
 let authTimeoutId = null;
 let pendingLoginRole = null;
@@ -478,6 +491,249 @@ function showToast(msg) {
   } catch (_) {}
 }
 
+function showPushToastBanner(title, body, targetTab = "alerts", chatId = "") {
+  try {
+    const root = document.getElementById("push-toast-root");
+    if (!root) return;
+    const el = document.createElement("div");
+    el.className = "push-toast-banner";
+    el.setAttribute("role", "alert");
+    el.innerHTML = `
+      <div class="push-toast-icon" aria-hidden="true">🔔</div>
+      <div style="flex:1;min-width:0;">
+        <div class="push-toast-title">${esc(title || "CityCollab")}</div>
+        <div class="push-toast-body">${esc(body || "You have a new notification.")}</div>
+      </div>
+      <button class="push-toast-close" type="button" aria-label="Dismiss notification">×</button>
+    `;
+    el.addEventListener("click", (e) => {
+      if (e.target && e.target.classList && e.target.classList.contains("push-toast-close")) {
+        el.remove();
+        return;
+      }
+      el.remove();
+      if (chatId) {
+        state.activeTab = "chats";
+        openChatThread(chatId);
+      } else if (targetTab) {
+        state.activeTab = targetTab;
+        if (targetTab === "alerts") {
+          markNotificationsSeen();
+        }
+        render();
+      }
+    });
+    root.innerHTML = "";
+    root.appendChild(el);
+    clearTimeout(showPushToastBanner._t);
+    showPushToastBanner._t = setTimeout(() => {
+      if (el.parentNode) el.remove();
+    }, 6000);
+  } catch (_) {}
+}
+
+function renderPushBanner(context = "profile") {
+  const perm = typeof Notification !== "undefined" ? Notification.permission : "unsupported";
+  state.pushPermission = perm;
+  const savedTokens = Array.isArray(state.account?.fcmTokens) ? state.account.fcmTokens : [];
+  const active = perm === "granted" && (state.pushEnabled || savedTokens.length > 0);
+  const isAdminCtx = context === "admin";
+
+  // Gentle dismissible prompt on Explore feed only when permission is still default
+  if (context === "feed") {
+    if (active || perm !== "default" || !state.pushSupported || state.pushBannerDismissed) return "";
+    return `
+      <div class="push-banner">
+        <div class="push-banner-row">
+          <div style="min-width:0;flex:1;">
+            <div class="push-banner-title">🔔 Turn on instant alerts</div>
+            <div class="push-banner-sub">Get real-time push alerts for approvals, payments &amp; unlocked chats — even when the app is closed.</div>
+          </div>
+        </div>
+        <div class="push-banner-actions">
+          <button class="btn btn-emerald btn-sm" data-enable-push="1" type="button" style="width:auto;" ${state.pushBusy ? "disabled" : ""}>${state.pushBusy ? "Enabling…" : "Enable Push Notifications"}</button>
+          <button class="push-dismiss-btn" data-dismiss-push="1" type="button">Maybe later</button>
+        </div>
+      </div>`;
+  }
+
+  if (perm === "unsupported" || !state.pushSupported) {
+    if (context === "alerts") return "";
+    return `
+      <div class="push-banner denied">
+        <div class="push-banner-title">🔔 Push Notifications</div>
+        <div class="push-banner-sub">Install CityCollab to your home screen on a supported browser (Chrome, Edge, Android, or iOS 16.4+) to receive background alerts.</div>
+      </div>`;
+  }
+
+  if (active) {
+    return `
+      <div class="push-banner enabled">
+        <div class="push-banner-row">
+          <div style="min-width:0;flex:1;">
+            <div class="push-banner-title">🔔 Push Notifications Active</div>
+            <div class="push-banner-sub">This device is subscribed for live background &amp; foreground alerts.</div>
+            ${isAdminCtx ? `
+              <div class="push-stats-row">
+                <span class="pill pill-emerald">${state.adminPushUsersCount} users enabled</span>
+                <span class="pill pill-slate">${state.adminPushTokensCount} devices registered</span>
+              </div>` : ""}
+          </div>
+          <button class="btn btn-outline btn-sm" data-enable-push="1" type="button" style="width:auto;flex-shrink:0;" ${state.pushBusy ? "disabled" : ""}>${state.pushBusy ? "Syncing…" : "Sync"}</button>
+        </div>
+      </div>`;
+  }
+
+  if (perm === "denied") {
+    return `
+      <div class="push-banner denied">
+        <div class="push-banner-title">🔕 Notifications Blocked</div>
+        <div class="push-banner-sub">Notifications are turned off in your browser settings. Enable them in site permissions to receive background alerts.</div>
+        ${isAdminCtx ? `
+          <div class="push-stats-row">
+            <span class="pill pill-emerald">${state.adminPushUsersCount} users enabled</span>
+            <span class="pill pill-slate">${state.adminPushTokensCount} devices registered</span>
+          </div>` : ""}
+      </div>`;
+  }
+
+  return `
+    <div class="push-banner">
+      <div style="min-width:0;">
+        <div class="push-banner-title">🔔 Enable Push Notifications</div>
+        <div class="push-banner-sub">${isAdminCtx
+          ? "Receive instant alerts when new creators/shops sign up or submit ₹49 payment proofs — even when closed."
+          : "Get notified instantly when Admin approves your profile, unlocks a chat, or a new message arrives."}</div>
+        ${isAdminCtx ? `
+          <div class="push-stats-row">
+            <span class="pill pill-emerald">${state.adminPushUsersCount} users enabled</span>
+            <span class="pill pill-slate">${state.adminPushTokensCount} devices registered</span>
+          </div>` : ""}
+      </div>
+      <div class="push-banner-actions">
+        <button class="btn btn-emerald btn-sm" data-enable-push="1" type="button" style="width:auto;" ${state.pushBusy ? "disabled" : ""}>${state.pushBusy ? "Enabling…" : "Enable Push Notifications"}</button>
+      </div>
+    </div>`;
+}
+
+async function waitForSwActive(reg, timeoutMs = 5000) {
+  if (!reg || reg.active) return reg;
+  const sw = reg.installing || reg.waiting;
+  if (!sw) return reg;
+  await new Promise((resolve) => {
+    const timer = setTimeout(resolve, timeoutMs);
+    sw.addEventListener("statechange", () => {
+      if (sw.state === "activated" || sw.state === "redundant") {
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+  });
+  return reg;
+}
+
+async function getFcmServiceWorkerRegistration() {
+  if (!("serviceWorker" in navigator)) return null;
+  if (fcmSwReg) return fcmSwReg;
+  // Subpath-safe dedicated scope so firebase-messaging-sw.js never overwrites ./sw.js
+  const swUrl = new URL("./firebase-messaging-sw.js", window.location.href);
+  const swScope = new URL("./firebase-cloud-messaging-push-scope/", window.location.href).pathname;
+  const reg = await navigator.serviceWorker.register(swUrl.pathname, { scope: swScope });
+  fcmSwReg = await waitForSwActive(reg);
+  return fcmSwReg;
+}
+
+async function attachForegroundFcmListener() {
+  if (!fb || !fb.msgMod || !fcmInstance || fcmMessageUnsub) return;
+  try {
+    fcmMessageUnsub = fb.msgMod.onMessage(fcmInstance, (payload) => {
+      const notif = payload?.notification || {};
+      const data = payload?.data || {};
+      const title = notif.title || data.title || "CityCollab";
+      const body = notif.body || data.body || "You have a new notification.";
+      const tab = data.tab || "alerts";
+      const chatId = data.chatId || "";
+      showPushToastBanner(title, body, tab, chatId);
+      // Immediately refresh Alerts bell badge count & active views
+      render();
+    });
+  } catch (err) {
+    console.warn("[CityCollab] Foreground FCM listener skipped:", err?.message || err);
+  }
+}
+
+async function enablePushNotifications({ silent = false } = {}) {
+  if (!fb || !state.authUser) return false;
+  if (!state.pushSupported || !fb.msgMod || typeof Notification === "undefined") {
+    if (!silent) showToast("Web Push is not supported in this browser.");
+    return false;
+  }
+
+  let perm = Notification.permission;
+  if (perm === "default" && !silent) {
+    state.pushBusy = true;
+    render();
+    try {
+      perm = await Notification.requestPermission();
+    } catch (_) {
+      perm = Notification.permission;
+    }
+  }
+  state.pushPermission = perm;
+
+  if (perm !== "granted") {
+    state.pushBusy = false;
+    render();
+    if (!silent) {
+      showToast(perm === "denied"
+        ? "Notifications blocked. Allow them in browser settings."
+        : "Notification permission dismissed.");
+    }
+    return false;
+  }
+
+  try {
+    if (!silent) {
+      state.pushBusy = true;
+      render();
+    }
+    if (!fcmInstance) {
+      fcmInstance = fb.msgMod.getMessaging(fb.app);
+    }
+    const swReg = await getFcmServiceWorkerRegistration();
+    if (!swReg) throw new Error("Service worker unavailable.");
+
+    const token = await fb.msgMod.getToken(fcmInstance, {
+      vapidKey: FCM_VAPID_KEY,
+      serviceWorkerRegistration: swReg
+    });
+    if (!token) throw new Error("Could not generate push notification token.");
+
+    const { doc, updateDoc, arrayUnion, serverTimestamp } = fb.fsMod;
+    await updateDoc(doc(fb.db, "users", state.authUser.uid), {
+      fcmTokens: arrayUnion(token),
+      notificationsEnabled: true,
+      fcmTokenReady: true,
+      updatedAt: serverTimestamp()
+    });
+
+    state.fcmToken = token;
+    state.pushEnabled = true;
+    state.pushBannerDismissed = true;
+    await attachForegroundFcmListener();
+
+    if (!silent) showToast("Push notifications enabled!");
+    return true;
+  } catch (err) {
+    console.warn("[CityCollab] FCM enable error:", err?.message || err);
+    if (!silent) showToast(err?.message || "Could not enable push notifications.");
+    return false;
+  } finally {
+    state.pushBusy = false;
+    render();
+  }
+}
+
 function closeModal() {
   try {
     const root = document.getElementById("modal-root");
@@ -655,6 +911,7 @@ function clearAllListeners() {
   unsubs = [];
   roleUnsubs = [];
   if (msgUnsub) { try { msgUnsub(); } catch (_) {} msgUnsub = null; }
+  if (fcmMessageUnsub) { try { fcmMessageUnsub(); } catch (_) {} fcmMessageUnsub = null; }
   lastPrivilegeMode = null;
 }
 
@@ -737,17 +994,32 @@ async function initFirebase() {
   }, 15000);
 
   try {
-    const [{ initializeApp, getApps }, authMod, fsMod] = await Promise.all([
+    const [{ initializeApp, getApps }, authMod, fsMod, msgMod] = await Promise.all([
       import("https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js"),
       import("https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js"),
-      import("https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js")
+      import("https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js"),
+      import("https://www.gstatic.com/firebasejs/10.12.5/firebase-messaging.js").catch(() => null)
     ]);
 
     const app = getApps().length ? getApps()[0] : initializeApp(getEffectiveFirebaseConfig());
     const auth = authMod.getAuth(app);
     const db = fsMod.getFirestore(app, FIRESTORE_DATABASE_ID);
-    fb = { app, auth, db, authMod, fsMod };
+    fb = { app, auth, db, authMod, fsMod, msgMod };
     state.firebaseReady = true;
+
+    try {
+      const supported = Boolean(
+        msgMod &&
+        typeof msgMod.isSupported === "function" &&
+        "serviceWorker" in navigator &&
+        typeof Notification !== "undefined" &&
+        (await msgMod.isSupported())
+      );
+      state.pushSupported = supported;
+      state.pushPermission = typeof Notification !== "undefined" ? Notification.permission : "unsupported";
+    } catch (_) {
+      state.pushSupported = false;
+    }
 
     authMod.onAuthStateChanged(
       auth,
@@ -760,6 +1032,8 @@ async function initFirebase() {
         state.openChatId = null;
         state.showOnboardingPrompt = false;
         state.signingInRole = null;
+        state.pushEnabled = false;
+        state.pushBannerDismissed = false;
 
         if (!user) {
           state.authChecking = false;
@@ -772,6 +1046,9 @@ async function initFirebase() {
         try {
           await ensureUserDocument(user);
           bindBaseListeners(user.uid);
+          if (state.pushSupported && typeof Notification !== "undefined" && Notification.permission === "granted") {
+            enablePushNotifications({ silent: true });
+          }
         } catch (err) {
           console.error("[CityCollab] Auth bootstrap error:", err);
           state.fatalError = err?.message || "Could not load your account from Firestore.";
@@ -1083,6 +1360,21 @@ function bindRoleScopedListeners(uid, admin) {
         render();
       }, "admin_refundRequests")
     );
+    roleUnsubs.push(
+      safeOnSnapshot(collection(db, "users"), (snap) => {
+        let enabledUsers = 0;
+        let totalTokens = 0;
+        snap.docs.forEach((d) => {
+          const u = d.data() || {};
+          const toks = Array.isArray(u.fcmTokens) ? u.fcmTokens.filter(Boolean) : [];
+          if (toks.length > 0 || u.notificationsEnabled === true) enabledUsers += 1;
+          totalTokens += toks.length;
+        });
+        state.adminPushUsersCount = enabledUsers;
+        state.adminPushTokensCount = totalTokens;
+        render();
+      }, "admin_push_users")
+    );
   } else {
     state.adminPrivateContacts = {};
     roleUnsubs.push(
@@ -1379,6 +1671,19 @@ function openPaymentModal(chat) {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp()
       });
+
+      if (!isAdminUser()) {
+        await addDoc(collection(fb.db, "notifications"), {
+          title: `New ₹${fee} Unlock Proof Submitted`,
+          body: `${String(state.account?.displayName || state.authUser.displayName || "User").slice(0, 60)} submitted ${proofType.toUpperCase()} proof for ${chat.dealTitle || "a collab"}.`,
+          targetCity: chat.city || "Bettiah",
+          targetRole: "admin",
+          fcmTopic: "admin_alerts",
+          eventType: "unlock_requested",
+          createdBy: state.authUser.uid,
+          createdAt: serverTimestamp()
+        }).catch(() => {});
+      }
 
       closeModal();
       showToast("Proof submitted! Chat stays locked until Admin verifies payment.");
@@ -1724,6 +2029,7 @@ function renderFeed() {
     </div>
 
     <div class="section" style="padding-top:4px;">
+      ${renderPushBanner("feed")}
       ${state.showOnboardingPrompt || needsProfile ? `
         <div class="onboarding-banner">
           <div>
@@ -1904,6 +2210,7 @@ function renderAlerts() {
   return `
     ${renderHeader("Notifications", isAdminUser() ? "Admin & Broadcast Alerts" : "Live updates & broadcasts", true)}
     <div class="section">
+      ${renderPushBanner("alerts")}
       ${list.length === 0
         ? `<div class="empty-card"><div style="font-size:28px;">🔔</div><h3>No notifications yet</h3><p style="margin:0;font-size:12.5px;">Approvals, direct chat unlocks, and live broadcasts appear here.</p></div>`
         : list.map((n) => {
@@ -2086,6 +2393,7 @@ function renderProfile() {
           </div>
         </div>`}
 
+      ${renderPushBanner("profile")}
       ${waUrl ? `<a class="btn btn-outline btn-block" href="${esc(waUrl)}" target="_blank" rel="noopener noreferrer">💬 Support on WhatsApp</a>` : ""}
       ${state.installAvailable ? `<button class="btn btn-outline btn-block" id="install-app-btn" type="button">⬇ Install CityCollab App</button>` : ""}
       <button class="btn btn-danger-outline btn-block" id="signout-btn" type="button">Sign Out</button>
@@ -2230,6 +2538,7 @@ function renderAdmin() {
             </div>`).join("")}`;
   } else if (state.adminTab === 4) {
     body = `
+      ${renderPushBanner("admin")}
       <div class="card">
         <strong>Broadcast Notification</strong>
         <input id="bc-title" class="field-input" style="margin-top:8px;" placeholder="Alert title"/>
@@ -2284,7 +2593,7 @@ function renderAdmin() {
   return `
     ${renderHeader("Admin Panel", "role === \"admin\" verified", true)}
     <div class="admin-tabs">${tabs.map((t, i) => `<button class="admin-tab ${state.adminTab === i ? "active" : ""}" data-adm-tab="${i}" type="button">${esc(t)}</button>`).join("")}</div>
-    <div class="section">${body}</div>`;
+    <div class="section">${state.adminTab !== 4 ? renderPushBanner("admin") : ""}${body}</div>`;
 }
 
 function renderBottomNav() {
@@ -2607,6 +2916,24 @@ function bindMain() {
         lastMessage: text.slice(0, 180),
         updatedAt: serverTimestamp()
       });
+      if (chat.unlocked && Array.isArray(chat.participantUids)) {
+        const otherUid = chat.participantUids.find((pUid) => pUid && pUid !== state.authUser.uid);
+        if (otherUid) {
+          const senderLabel = isAdminUser() ? "CityCollab Admin" : String(state.account?.displayName || "User").slice(0, 50);
+          await addDoc(collection(fb.db, "notifications"), {
+            title: `New Message · ${senderLabel}`,
+            body: text.slice(0, 160),
+            targetCity: chat.city || ALL_CITIES,
+            targetRole: otherUid === chat.creatorUserId ? "creator" : "shop",
+            fcmTopic: "chat_messages",
+            recipientUid: otherUid,
+            chatId: chat.id,
+            eventType: "chat_message",
+            createdBy: state.authUser.uid,
+            createdAt: serverTimestamp()
+          }).catch(() => {});
+        }
+      }
       state.contactWarning = "";
       render();
     } catch (err) {
@@ -2732,6 +3059,20 @@ function bindMain() {
         });
       }
 
+      // First-time profile submission ONLY — quiet edits NEVER create duplicate Admin alerts
+      if (isNewProfile && !isAdminUser()) {
+        await fb.fsMod.addDoc(fb.fsMod.collection(fb.db, "notifications"), {
+          title: isCr ? "New Creator Signup Pending" : "New Shop Signup Pending",
+          body: `${name.slice(0, 60)} (${city} · ${cat}) submitted a new profile for Admin approval.`,
+          targetCity: city.slice(0, 60),
+          targetRole: "admin",
+          fcmTopic: "admin_alerts",
+          eventType: "profile_submitted",
+          createdBy: uid,
+          createdAt: serverTimestamp()
+        }).catch(() => {});
+      }
+
       pendingAvatarData = "";
       state.showOnboardingPrompt = false;
       state.editingProfile = false;
@@ -2754,6 +3095,19 @@ function bindMain() {
   };
   document.getElementById("cancel-edit-profile-btn")?.addEventListener("click", cancelEditProfile);
   document.getElementById("cancel-edit-profile-bottom-btn")?.addEventListener("click", cancelEditProfile);
+
+  document.querySelectorAll("[data-enable-push]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      enablePushNotifications({ silent: false });
+    });
+  });
+
+  document.querySelectorAll("[data-dismiss-push]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.pushBannerDismissed = true;
+      render();
+    });
+  });
 
   document.getElementById("signout-btn")?.addEventListener("click", async () => {
     try {
@@ -2810,6 +3164,7 @@ function bindMain() {
               targetCity: city,
               targetRole: "creator",
               recipientUid: uid,
+              eventType: "profile_approved",
               fcmTopic: cityTopic(city),
               createdBy: state.authUser.uid,
               createdAt: fb.fsMod.serverTimestamp()
@@ -2859,6 +3214,7 @@ function bindMain() {
               targetCity: city,
               targetRole: "shop",
               recipientUid: uid,
+              eventType: "profile_approved",
               fcmTopic: cityTopic(city),
               createdBy: state.authUser.uid,
               createdAt: fb.fsMod.serverTimestamp()
@@ -3028,6 +3384,8 @@ function bindMain() {
             targetCity: city,
             targetRole: "all",
             recipientUid: reqUid,
+            chatId,
+            eventType: "unlock_approved",
             fcmTopic: cityTopic(city),
             createdBy: state.authUser.uid,
             createdAt: fb.fsMod.serverTimestamp()
@@ -3051,6 +3409,7 @@ function bindMain() {
         body: body.slice(0, 400),
         targetCity,
         targetRole: "all",
+        eventType: "broadcast",
         fcmTopic: cityTopic(targetCity),
         createdBy: state.authUser.uid,
         createdAt: fb.fsMod.serverTimestamp()

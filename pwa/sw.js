@@ -1,4 +1,4 @@
-const CACHE_NAME = "citycollab-pwa-v10";
+const CACHE_NAME = "citycollab-pwa-v11";
 
 const STATIC_SHELL = [
   "./",
@@ -32,7 +32,7 @@ function shouldBypassCache(url) {
   const host = url.hostname.toLowerCase();
   if (BYPASS_HOSTS.some((h) => host === h || host.endsWith("." + h))) return true;
   const p = url.pathname.toLowerCase();
-  if (p.includes("/__/auth/") || p.includes("firestore") || p.includes("google-analytics")) {
+  if (p.includes("/__/auth/") || p.includes("firestore") || p.includes("google-analytics") || p.includes("firebase-messaging-sw.js")) {
     return true;
   }
   return false;

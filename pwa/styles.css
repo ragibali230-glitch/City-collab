@@ -1754,5 +1754,141 @@ button:disabled {
   margin-bottom: 2px;
 }
 
+/* FCM Web Push Notification Banners & Foreground Toast */
+.push-banner {
+  background: linear-gradient(135deg, #ECFDF5 0%, #F8FAFC 100%);
+  border: 1.5px solid #A7F3D0;
+  border-radius: 16px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.push-banner.enabled {
+  background: #F0FDF4;
+  border-color: #BBF7D0;
+}
+
+.push-banner.denied {
+  background: #FFF7ED;
+  border-color: #FED7AA;
+}
+
+.push-banner-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.push-banner-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--slate-900);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.push-banner-sub {
+  font-size: 12px;
+  color: var(--slate-600);
+  line-height: 1.4;
+  margin-top: 2px;
+}
+
+.push-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.push-dismiss-btn {
+  background: transparent;
+  border: none;
+  color: var(--slate-500);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+
+#push-toast-root {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(calc(100% - 24px), 440px);
+  z-index: 1200;
+  pointer-events: none;
+}
+
+.push-toast-banner {
+  pointer-events: auto;
+  background: var(--slate-900);
+  color: #FFFFFF;
+  border: 1px solid rgba(16, 185, 129, 0.55);
+  border-radius: 16px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.35);
+  cursor: pointer;
+  animation: cc-push-slide 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.push-toast-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.2);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  font-size: 16px;
+}
+
+.push-toast-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #FFFFFF;
+  line-height: 1.25;
+}
+
+.push-toast-body {
+  font-size: 12px;
+  color: #CBD5E1;
+  line-height: 1.35;
+  margin-top: 2px;
+}
+
+.push-toast-close {
+  background: transparent;
+  border: none;
+  color: #94A3B8;
+  font-size: 18px;
+  line-height: 1;
+  padding: 2px 4px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+@keyframes cc-push-slide {
+  from { opacity: 0; transform: translateY(-16px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.push-stats-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+
 
 

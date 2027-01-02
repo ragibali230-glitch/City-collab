@@ -46,6 +46,8 @@ service cloud.firestore {
              data.selectedCity is string && data.selectedCity.size() >= 1 && data.selectedCity.size() <= 60 &&
              data.fcmTokenReady is bool &&
              (!('approved' in data) || data.approved is bool) &&
+             (!('notificationsEnabled' in data) || data.notificationsEnabled is bool) &&
+             (!('fcmTokens' in data) || (data.fcmTokens is list && data.fcmTokens.size() <= 20)) &&
              isPastOrNow(data.createdAt) &&
              isPastOrNow(data.updatedAt);
     }
@@ -184,6 +186,8 @@ service cloud.firestore {
              data.fcmTopic is string && data.fcmTopic.size() >= 1 && data.fcmTopic.size() <= 80 &&
              data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
              (!('recipientUid' in data) || (data.recipientUid is string && data.recipientUid.size() <= 128)) &&
+             (!('chatId' in data) || (data.chatId is string && data.chatId.size() <= 128)) &&
+             (!('eventType' in data) || data.eventType in ['broadcast', 'profile_submitted', 'unlock_requested', 'profile_approved', 'unlock_approved', 'chat_message']) &&
              isPastOrNow(data.createdAt);
     }
 
@@ -216,16 +220,18 @@ service cloud.firestore {
                        incoming().role in ['creator', 'shop'] &&
                        (!('approved' in incoming()) || incoming().approved == false) &&
                        incoming().keys().hasAll(['userId', 'displayName', 'role', 'selectedCity', 'fcmTokenReady', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'role', 'selectedCity', 'fcmTokenReady', 'approved', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'role', 'selectedCity', 'fcmTokenReady', 'approved', 'fcmTokens', 'notificationsEnabled', 'createdAt', 'updatedAt']) &&
                        isValidUserAccount(incoming());
       allow update: if isValidId(userId) && isSignedIn() && isValidUserAccount(incoming()) && (
-                       isAdmin() ||
+                       (isAdmin() &&
+                        incoming().userId == existing().userId &&
+                        incoming().createdAt == existing().createdAt) ||
                        (isOwner(userId) &&
                         incoming().userId == existing().userId &&
                         incoming().createdAt == existing().createdAt &&
                         incoming().role in ['creator', 'shop'] &&
                         existing().role != 'admin' &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'selectedCity', 'fcmTokenReady', 'updatedAt']))
+                        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'selectedCity', 'fcmTokenReady', 'fcmTokens', 'notificationsEnabled', 'updatedAt']))
                     );
       allow delete: if isValidId(userId) && isAdmin();
     }
@@ -415,11 +421,24 @@ service cloud.firestore {
     match /notifications/{notificationId} {
       allow get: if isValidId(notificationId) && isSignedIn();
       allow list: if isSignedIn();
-      allow create: if isAdmin() && isValidId(notificationId) &&
+      allow create: if isValidId(notificationId) && isSignedIn() &&
                        incoming().createdBy == request.auth.uid &&
                        incoming().keys().hasAll(['title', 'body', 'targetCity', 'targetRole', 'fcmTopic', 'createdBy', 'createdAt']) &&
-                       incoming().keys().hasOnly(['title', 'body', 'targetCity', 'targetRole', 'fcmTopic', 'recipientUid', 'createdBy', 'createdAt']) &&
-                       isValidNotification(incoming());
+                       incoming().keys().hasOnly(['title', 'body', 'targetCity', 'targetRole', 'fcmTopic', 'recipientUid', 'chatId', 'eventType', 'createdBy', 'createdAt']) &&
+                       isValidNotification(incoming()) && (
+                         isAdmin() ||
+                         (incoming().targetRole == 'admin' &&
+                          incoming().get('eventType', 'profile_submitted') in ['profile_submitted', 'unlock_requested'] &&
+                          !('recipientUid' in incoming())) ||
+                         (incoming().get('eventType', '') == 'chat_message' &&
+                          'chatId' in incoming() &&
+                          'recipientUid' in incoming() &&
+                          incoming().recipientUid != request.auth.uid &&
+                          exists(/databases/$(database)/documents/chats/$(incoming().chatId)) &&
+                          get(/databases/$(database)/documents/chats/$(incoming().chatId)).data.unlocked == true &&
+                          request.auth.uid in get(/databases/$(database)/documents/chats/$(incoming().chatId)).data.participantUids &&
+                          incoming().recipientUid in get(/databases/$(database)/documents/chats/$(incoming().chatId)).data.participantUids)
+                       );
       allow update: if false;
       allow delete: if isAdmin() && isValidId(notificationId);
     }
