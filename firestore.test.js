@@ -594,4 +594,60 @@ test("₹21 creatorPitches: creator submits with proof, cannot spoof status, onl
   );
 });
 
+test("New Shop & Creator getDoc-before-setDoc existence check and Shop profile submission", async () => {
+  await seedAdminUserDoc();
+  const shopDb = testEnv.authenticatedContext(SHOP_UID).firestore();
+  const creatorDb = testEnv.authenticatedContext(CREATOR_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const now = pastDate();
 
+  // New Shop checks existence before setDoc (previously threw PERMISSION_DENIED!)
+  const shopDocRef = shopDb.collection("shop_profiles").doc(`sh_${SHOP_UID}`);
+  const shopSnap = await assertSucceeds(shopDocRef.get());
+  if (shopSnap.exists) throw new Error("Expected shop profile not to exist yet");
+
+  // New Creator checks existence before setDoc
+  const creatorDocRef = creatorDb.collection("creator_profiles").doc(`cr_${CREATOR_UID}`);
+  await assertSucceeds(creatorDocRef.get());
+
+  // New chat existence check before creating support/deal chat
+  await assertSucceeds(creatorDb.collection("chats").doc(`support_${CREATOR_UID}`).get());
+
+  // New Shop submits full Shop Business Profile payload matching pwa/app.js
+  await assertSucceeds(
+    shopDocRef.set({
+      userId: SHOP_UID,
+      shopName: "Royal Couture",
+      handleMasked: "@city_royalcoutur42",
+      city: "Bettiah",
+      category: "Fashion & Boutique",
+      address: "Main Road, Bettiah",
+      campaignTitle: "Festive Bridal Reel",
+      campaignOffer: "1 Reel + 2 Stories",
+      budgetLabel: "₹1500 Paid",
+      budgetAmount: 1500,
+      barterOffer: false,
+      approved: false,
+      isVerified: false,
+      status: "pending",
+      approvalStatus: "pending",
+      verificationStatus: "pending",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Another non-admin still CANNOT read the unapproved shop profile
+  await assertFails(creatorDb.collection("shop_profiles").doc(`sh_${SHOP_UID}`).get());
+  // Owner & Admin CAN read it
+  await assertSucceeds(shopDocRef.get());
+  await assertSucceeds(adminDb.collection("shop_profiles").doc(`sh_${SHOP_UID}`).get());
+
+  // Owner can edit quietly without changing approval fields
+  await assertSucceeds(
+    shopDocRef.update({
+      campaignTitle: "Updated Festive Bridal Reel",
+      updatedAt: pastDate(100),
+    })
+  );
+});

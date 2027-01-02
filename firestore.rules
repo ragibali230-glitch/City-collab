@@ -292,7 +292,7 @@ service cloud.firestore {
 
     match /creator_profiles/{profileId} {
       allow get: if isValidId(profileId) && isSignedIn() &&
-                    (isAdmin() || existing().userId == request.auth.uid || existing().approved == true);
+                    (resource == null || isAdmin() || existing().userId == request.auth.uid || existing().approved == true);
       allow list: if isSignedIn() &&
                      (isAdmin() || resource.data.userId == request.auth.uid || resource.data.approved == true);
       allow create: if isValidId(profileId) && isSignedIn() &&
@@ -324,7 +324,7 @@ service cloud.firestore {
 
     match /shop_profiles/{profileId} {
       allow get: if isValidId(profileId) && isSignedIn() &&
-                    (isAdmin() || existing().userId == request.auth.uid || existing().approved == true);
+                    (resource == null || isAdmin() || existing().userId == request.auth.uid || existing().approved == true);
       allow list: if isSignedIn() &&
                      (isAdmin() || resource.data.userId == request.auth.uid || resource.data.approved == true);
       allow create: if isValidId(profileId) && isSignedIn() &&
@@ -374,7 +374,7 @@ service cloud.firestore {
 
     match /chats/{chatId} {
       allow get: if isValidId(chatId) && isSignedIn() &&
-                    (isAdmin() || request.auth.uid in existing().participantUids);
+                    (resource == null || isAdmin() || request.auth.uid in existing().participantUids);
       allow list: if isSignedIn() &&
                      (isAdmin() || request.auth.uid in resource.data.participantUids);
       allow create: if isValidId(chatId) && isSignedIn() &&
@@ -471,7 +471,7 @@ service cloud.firestore {
 
     match /creatorPitches/{pitchId} {
       allow get: if isValidId(pitchId) && isSignedIn() &&
-                    (isAdmin() || existing().creatorUserId == request.auth.uid);
+                    (resource == null || isAdmin() || existing().creatorUserId == request.auth.uid);
       allow list: if isSignedIn() &&
                      (isAdmin() || resource.data.creatorUserId == request.auth.uid);
       allow create: if isValidId(pitchId) && isSignedIn() &&
