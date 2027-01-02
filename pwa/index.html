@@ -19,6 +19,91 @@
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
+  <div id="ig-browser-banner" class="ig-browser-banner" role="alert" hidden>
+    <div class="ig-banner-icon" aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+        <polyline points="15 3 21 3 21 9"></polyline>
+        <line x1="10" y1="14" x2="21" y2="3"></line>
+      </svg>
+    </div>
+    <div class="ig-banner-body">
+      <p class="ig-banner-text">App install karne ke liye upar 3 dots (⋮) par tap karke 'Open in Chrome' chunein.</p>
+      <div class="ig-banner-actions" id="ig-banner-actions" hidden>
+        <a id="ig-open-chrome-link" class="ig-open-chrome-btn" href="#">Open in Chrome</a>
+      </div>
+    </div>
+    <button id="ig-banner-close" class="ig-banner-close" type="button" aria-label="Close notice">&times;</button>
+  </div>
+  <script>
+    (function () {
+      var ua = navigator.userAgent || "";
+      var isInstagram = ua.indexOf("Instagram") !== -1;
+      var isAndroid = ua.indexOf("Android") !== -1;
+      if (!isInstagram) return;
+
+      var banner = document.getElementById("ig-browser-banner");
+      var closeBtn = document.getElementById("ig-banner-close");
+      var actions = document.getElementById("ig-banner-actions");
+      var chromeLink = document.getElementById("ig-open-chrome-link");
+
+      var dismissed = false;
+      var redirectTried = false;
+      try {
+        dismissed = sessionStorage.getItem("cc_ig_banner_dismissed") === "1";
+        redirectTried = sessionStorage.getItem("cc_ig_redirect_tried") === "1";
+      } catch (_) {}
+
+      function showBanner() {
+        if (!banner || dismissed) return;
+        banner.hidden = false;
+      }
+
+      if (closeBtn) {
+        closeBtn.addEventListener("click", function () {
+          dismissed = true;
+          if (banner) banner.hidden = true;
+          try {
+            sessionStorage.setItem("cc_ig_banner_dismissed", "1");
+          } catch (_) {}
+        });
+      }
+
+      if (isAndroid) {
+        var intentUrl =
+          "intent://" +
+          window.location.host +
+          window.location.pathname +
+          window.location.search +
+          "#Intent;scheme=https;package=com.android.chrome;end;";
+
+        if (chromeLink && actions) {
+          chromeLink.setAttribute("href", intentUrl);
+          actions.hidden = false;
+        }
+
+        if (!redirectTried) {
+          try {
+            sessionStorage.setItem("cc_ig_redirect_tried", "1");
+          } catch (_) {}
+          try {
+            window.location.href = intentUrl;
+          } catch (_) {}
+          // Show fallback banner shortly if Instagram blocked or stayed in the WebView
+          window.setTimeout(function () {
+            if (document.visibilityState === "visible") {
+              showBanner();
+            }
+          }, 350);
+        } else {
+          showBanner();
+        }
+      } else {
+        // iPhone or other non-Android Instagram in-app browser
+        showBanner();
+      }
+    })();
+  </script>
   <div id="app" class="app-shell">
     <!-- Immediate static loader prevents any blank white flash before ES modules boot -->
     <div class="state-screen" id="boot-loader">
